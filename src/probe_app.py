@@ -144,11 +144,16 @@ class ProbeService:  # pylint: disable=too-few-public-methods
             )
             self._compound_publisher.append(publisher)
 
+        self._online_sensor: publish.HassEntity | None = None
+        # Discovery configs to republish after reconnect (broker may have lost retained messages)
+        self._config_senders: list[Callable[[], Awaitable[None]]] = []
+
     async def _run_probes(self):
         tasks = []
 
         publisher_lookup = {}
         for pub in self._compound_publisher:
+            self._config_senders.append(pub.send_configuration)
             asyncio.create_task(pub.send_configuration())
 
             # make lookup dictionary (from probe instace to compound publisher)
@@ -186,6 +191,7 @@ class ProbeService:  # pylint: disable=too-few-public-methods
         logger.debug("Start probe query loop '%s'.", probe.name)
         try:
             publisher = publish.ProbePublisher(probe, self._mqtt, self._node_id)
+            self._config_senders.append(publisher.send_configuration)
             await publisher.send_configuration()
 
             while True:
@@ -204,6 +210,7 @@ class ProbeService:  # pylint: disable=too-few-public-methods
                 self._config.mqtt.host,
                 self._config.mqtt.port,
             )
+            await self._republish_after_reconnect()
         else:
             logger.warning(
                 "Error connecting to MQTT server %s on port %d: %d - %s",
@@ -212,6 +219,20 @@ class ProbeService:  # pylint: disable=too-few-public-methods
                 result_code,
                 str(asyncio_paho.AsyncioMqttConnectError(result_code)),
             )
+
+    async def _republish_after_reconnect(self) -> None:
+        """Restore online state (cleared by last will) and discovery configs."""
+        if self._online_sensor is None:
+            return
+        try:
+            await self._online_sensor.send_configuration()
+            await asyncio.gather(*(sender() for sender in self._config_senders))
+        except Exception as ex:  # pylint: disable=broad-except
+            logger.warning("Error republishing configuration after reconnect: %s", ex)
+        await self._online_sensor.send_state(
+            publish.HASS_STATE_CONNECTED, qos=1, retain=True
+        )
+        logger.info("Online state and configurations republished after reconnect.")
 
     def _on_mqtt_disconnect(self, result_code: int):
         if result_code == paho.MQTT_ERR_SUCCESS:
@@ -318,6 +339,7 @@ class ProbeService:  # pylint: disable=too-few-public-methods
             update_interval=None,
         )
 
+        self._online_sensor = service_online_sensor
         self._configure_mqtt(service_online_sensor.state_topic)
 
         try:
