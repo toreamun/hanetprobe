@@ -1,4 +1,4 @@
-asyncio-paho>=1.0.0rc1,<2
+asyncio-paho>=1.0,<2
 confuse
 dnspython
 icmplib~=3.0
