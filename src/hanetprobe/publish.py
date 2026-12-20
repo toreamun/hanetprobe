@@ -13,7 +13,7 @@ import asyncio_paho
 import box
 import slugify as unicode_slug
 
-import common
+from . import common
 
 # Home Assistant constants
 HASS_COMPONENT_BINARY_SENSOR: Final = "binary_sensor"

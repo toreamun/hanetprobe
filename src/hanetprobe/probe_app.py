@@ -20,12 +20,10 @@ import confuse  # type: ignore
 import yaml
 from paho.mqtt.reasoncodes import ReasonCode
 
-import common
-import dns_probe
-import ping_probe
-import publish
-
-VERSION: Final = "0.10.0"
+from . import __version__, common
+from . import dns_probe
+from . import ping_probe
+from . import publish
 
 CONF_PROBE_DNS: Final = "dns"
 CONF_PROBE_PING: Final = "ping"
@@ -334,7 +332,7 @@ class ProbeService:  # pylint: disable=too-few-public-methods,too-many-instance-
                     publish.HASS_ATTR_IDENTIFIERS: self._node_id,
                     publish.HASS_ATTR_MANUFACTURER: "Tore Amundsen",
                     publish.HASS_ATTR_MODEL: "Python",
-                    publish.HASS_ATTR_SW_VERSION: VERSION,
+                    publish.HASS_ATTR_SW_VERSION: __version__,
                 },
             },
             update_interval=None,
@@ -513,5 +511,6 @@ async def main() -> None:
                 logger.info("Successfully stopped.")
 
 
-if __name__ == "__main__":
+def run() -> None:
+    """Run probe service until it is stopped."""
     asyncio.run(main())

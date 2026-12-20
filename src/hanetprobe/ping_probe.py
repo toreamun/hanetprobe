@@ -7,7 +7,7 @@ import logging
 import box
 import icmplib  # type: ignore
 
-import common
+from . import common
 
 logger = logging.getLogger(__name__)
 
