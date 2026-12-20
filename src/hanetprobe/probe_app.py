@@ -12,7 +12,8 @@ import platform
 import signal
 from asyncio.events import AbstractEventLoop
 from asyncio.exceptions import CancelledError
-from typing import Awaitable, Callable, Final, Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Final
 
 import asyncio_paho
 import box
@@ -20,12 +21,7 @@ import confuse  # type: ignore
 import yaml
 from paho.mqtt.reasoncodes import ReasonCode
 
-import common
-import dns_probe
-import ping_probe
-import publish
-
-VERSION: Final = "0.10.0"
+from . import __version__, common, dns_probe, ping_probe, publish
 
 CONF_PROBE_DNS: Final = "dns"
 CONF_PROBE_PING: Final = "ping"
@@ -69,7 +65,7 @@ CONF_TEMPLATE: Final = {
         "password": confuse.Optional(str),
     },
     "probes": {
-        CONF_PROBE_DNS: confuse.Sequence(  # pylint: disable=abstract-class-instantiated
+        CONF_PROBE_DNS: confuse.Sequence(
             {
                 "name": str,
                 "target-adr": str,
@@ -82,7 +78,7 @@ CONF_TEMPLATE: Final = {
                 ),
             }
         ),
-        CONF_PROBE_PING: confuse.Sequence(  # pylint: disable=abstract-class-instantiated
+        CONF_PROBE_PING: confuse.Sequence(
             {
                 "name": str,
                 "target-adr": str,
@@ -98,10 +94,10 @@ CONF_TEMPLATE: Final = {
         ),
     },
     "compound": {
-        "all-down": confuse.Sequence(  # pylint: disable=abstract-class-instantiated
+        "all-down": confuse.Sequence(
             {
                 "name": str,
-                "probes": confuse.Sequence(  # pylint: disable=abstract-class-instantiated
+                "probes": confuse.Sequence(
                     {
                         "type": confuse.Choice([CONF_PROBE_DNS, CONF_PROBE_PING]),
                         "name": str,
@@ -121,7 +117,7 @@ logger = logging.getLogger()
 shutdown_event = asyncio.Event()
 
 
-class ProbeService:  # pylint: disable=too-few-public-methods,too-many-instance-attributes
+class ProbeService:
     """Probe service."""
 
     def __init__(self, loop: AbstractEventLoop, config: box.Box) -> None:
@@ -154,7 +150,7 @@ class ProbeService:  # pylint: disable=too-few-public-methods,too-many-instance-
         publisher_lookup = {}
         for pub in self._compound_publisher:
             self._config_senders.append(pub.send_configuration)
-            asyncio.create_task(pub.send_configuration())
+            asyncio.create_task(pub.send_configuration())  # noqa: RUF006
 
             # make lookup dictionary (from probe instace to compound publisher)
             for probe in pub.probes:
@@ -223,7 +219,7 @@ class ProbeService:  # pylint: disable=too-few-public-methods,too-many-instance-
         try:
             await self._online_sensor.send_configuration()
             await asyncio.gather(*(sender() for sender in self._config_senders))
-        except Exception as ex:  # pylint: disable=broad-except
+        except Exception as ex:
             logger.warning("Error republishing configuration after reconnect: %s", ex)
         await self._online_sensor.send_state(
             publish.HASS_STATE_CONNECTED, qos=1, retain=True
@@ -307,7 +303,7 @@ class ProbeService:  # pylint: disable=too-few-public-methods,too-many-instance-
 
             except CancelledError as ex:
                 raise ex
-            except Exception as ex:  # pylint: disable=broad-except
+            except Exception as ex:
                 logger.warning(
                     "Unable to connect to mqtt host %s: %s",
                     self._config.mqtt.host,
@@ -334,7 +330,7 @@ class ProbeService:  # pylint: disable=too-few-public-methods,too-many-instance-
                     publish.HASS_ATTR_IDENTIFIERS: self._node_id,
                     publish.HASS_ATTR_MANUFACTURER: "Tore Amundsen",
                     publish.HASS_ATTR_MODEL: "Python",
-                    publish.HASS_ATTR_SW_VERSION: VERSION,
+                    publish.HASS_ATTR_SW_VERSION: __version__,
                 },
             },
             update_interval=None,
@@ -349,7 +345,7 @@ class ProbeService:  # pylint: disable=too-few-public-methods,too-many-instance-
                 await service_online_sensor.send_configuration()
                 logger.info("Sensor configurations published to MQTT.")
 
-                try:
+                try:  # noqa: SIM105
                     await asyncio.gather(
                         self._run_probes(),
                         service_online_sensor.send_state(
@@ -358,11 +354,11 @@ class ProbeService:  # pylint: disable=too-few-public-methods,too-many-instance-
                     )
                 except CancelledError:
                     pass
-                try:
+                try:  # noqa: SIM105
                     await service_online_sensor.send_state(
                         publish.HASS_STATE_DISCONNECTED, retain=True
                     )
-                except Exception:  # pylint: disable=broad-except
+                except Exception:
                     pass  # ignore trouble sending disconnect state
             finally:
                 self._mqtt.disconnect()
@@ -426,16 +422,14 @@ def validate_config(config: box.Box) -> None:
     ping_probes = [cfg.name for cfg in config.probes.ping]
     for cfg in config.compound.all_down:
         for probe_cfg in cfg.probes:
-            if probe_cfg.type == CONF_PROBE_DNS:
-                if probe_cfg.name not in dns_probes:
-                    raise confuse.ConfigError(
-                        f"dns probe {probe_cfg.name} used by {cfg.name} not found."
-                    )
-            if probe_cfg.type == CONF_PROBE_PING:
-                if probe_cfg.name not in ping_probes:
-                    raise confuse.ConfigError(
-                        f"ping probe {probe_cfg.name} used by {cfg.name} not found."
-                    )
+            if probe_cfg.type == CONF_PROBE_DNS and probe_cfg.name not in dns_probes:
+                raise confuse.ConfigError(
+                    f"dns probe {probe_cfg.name} used by {cfg.name} not found."
+                )
+            if probe_cfg.type == CONF_PROBE_PING and probe_cfg.name not in ping_probes:
+                raise confuse.ConfigError(
+                    f"ping probe {probe_cfg.name} used by {cfg.name} not found."
+                )
 
 
 async def shutdown(sig: signal.Signals, loop: AbstractEventLoop):
@@ -479,7 +473,8 @@ async def main() -> None:
     loop = asyncio.get_running_loop()
     for sig in signal.SIGHUP, signal.SIGTERM, signal.SIGINT:
         loop.add_signal_handler(
-            sig, lambda s=sig: loop.create_task(shutdown(s, loop))  # type: ignore
+            sig,
+            lambda s=sig: loop.create_task(shutdown(s, loop)),  # type: ignore
         )
 
     while shutdown_event.is_set() is False:
@@ -513,5 +508,6 @@ async def main() -> None:
                 logger.info("Successfully stopped.")
 
 
-if __name__ == "__main__":
+def run() -> None:
+    """Run probe service until it is stopped."""
     asyncio.run(main())

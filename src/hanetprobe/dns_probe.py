@@ -11,7 +11,7 @@ import dns.flags
 import dns.message
 import dns.resolver
 
-import common
+from . import common
 
 logger = logging.getLogger(__name__)
 

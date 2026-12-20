@@ -51,8 +51,9 @@ services:
 Create a docker-compose.yaml file and a probe config file named probe.yaml file in the same folder. You can run `docker-compose up --detach` to start the container, and `docker-compose down` to stop it. Output from container can be viewed with `docker-compose logs -f`. You can update docker image with `docker-compose pull`.
 
 ### Python
+With [uv](https://docs.astral.sh/uv/), from a clone of this repository:
 ```console
-python3 probe_app.py
+uv run hanetprobe probe.yaml
 ```
 
 ## Probes

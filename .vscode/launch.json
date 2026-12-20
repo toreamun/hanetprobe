@@ -6,9 +6,9 @@
     "configurations": [
         {
             "name": "Python: Probe",
-            "type": "python",
+            "type": "debugpy",
             "request": "launch",
-            "program": "src/probe_app.py",
+            "module": "hanetprobe",
             "console": "integratedTerminal",
             "justMyCode": true,
             "pythonArgs": [
