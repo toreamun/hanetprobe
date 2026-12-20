@@ -330,10 +330,6 @@ class ProbeService:
 
     async def run(self) -> None:
         """Run service."""
-        if len(self._probes) == 0:
-            logger.info("No probes configured. Exit.")
-            return
-
         service_online_sensor = publish.HassEntity(
             mqtt=self._mqtt,
             component=publish.HASS_COMPONENT_BINARY_SENSOR,
@@ -548,6 +544,10 @@ async def main() -> None:
                 logger.error("Logging configuration error: %s", err)
                 shutdown_event.set()
             else:
+                if not config.probes.dns and not config.probes.ping:
+                    logger.info("No probes configured. Exit.")
+                    break
+
                 logger.info("Starting probe service...")
 
                 service = ProbeService(loop, config)
