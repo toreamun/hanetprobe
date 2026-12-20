@@ -82,3 +82,4 @@ ignore_missing_imports = true
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+markers = ["broker: needs the test MQTT broker from tests/mosquitto/compose.yaml"]

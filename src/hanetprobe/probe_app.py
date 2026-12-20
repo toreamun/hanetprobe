@@ -117,6 +117,8 @@ logger = logging.getLogger()
 
 shutdown_event = asyncio.Event()
 
+OFFLINE_PUBLISH_TIMEOUT: Final = 5.0
+
 
 class ProbeService:
     """Probe service."""
@@ -144,6 +146,14 @@ class ProbeService:
         self._online_sensor: publish.HassEntity | None = None
         # Discovery configs to republish after reconnect (broker may have lost retained messages)
         self._config_senders: list[Callable[[], Awaitable[None]]] = []
+        self._run_task: asyncio.Task[None] | None = None
+        self._stop_requested = False
+
+    def stop(self) -> None:
+        """Stop the service: publish the offline state and disconnect."""
+        self._stop_requested = True
+        if self._run_task is not None:
+            self._run_task.cancel()
 
     async def _run_probes(self):
         tasks = []
@@ -151,20 +161,17 @@ class ProbeService:
         publisher_lookup = {}
         for pub in self._compound_publisher:
             self._config_senders.append(pub.send_configuration)
-            asyncio.create_task(pub.send_configuration())  # noqa: RUF006
 
-            # make lookup dictionary (from probe instace to compound publisher)
+            # make lookup dictionary (from probe instance to compound publisher)
             for probe in pub.probes:
                 publisher_lookup.setdefault(probe, []).append(pub)
+        await asyncio.gather(
+            *(pub.send_configuration() for pub in self._compound_publisher)
+        )
 
         async def on_update_published(probe: common.ProbeBase) -> None:
-            publishers = publisher_lookup.get(probe)
-            if publishers:
-                try:
-                    publish_tasks = (publisher.send_state() for publisher in publishers)
-                    await asyncio.gather(*publish_tasks)
-                except CancelledError:
-                    pass
+            publishers = publisher_lookup.get(probe, [])
+            await asyncio.gather(*(publisher.send_state() for publisher in publishers))
 
         # start probes
         for probe in self._probes:
@@ -196,6 +203,7 @@ class ProbeService:
                 await asyncio.gather(publisher.send_state(), published_callback(probe))
         except CancelledError:
             logger.debug("Probe query loop '%s' cancelled.", probe.name)
+            raise
 
     async def _on_mqtt_connect(self, reason_code: ReasonCode) -> None:
         if not reason_code.is_failure:
@@ -340,35 +348,47 @@ class ProbeService:
         self._online_sensor = service_online_sensor
         self._configure_mqtt(service_online_sensor.state_topic)
 
-        try:
-            await self._connect_mqtt()
+        self._run_task = asyncio.current_task()
+        if self._stop_requested:
+            return
+        # Leaving the context disconnects and waits until DISCONNECT is sent.
+        async with self._mqtt:
             try:
+                await self._connect_mqtt()
                 await service_online_sensor.send_configuration()
                 logger.info("Sensor configurations published to MQTT.")
+                await asyncio.gather(
+                    self._run_probes(),
+                    service_online_sensor.send_state(
+                        publish.HASS_STATE_CONNECTED, qos=1, retain=True
+                    ),
+                )
+            except CancelledError:
+                if not self._stop_requested:
+                    raise
+                if self._run_task is not None:
+                    self._run_task.uncancel()
 
-                try:  # noqa: SIM105
-                    await asyncio.gather(
-                        self._run_probes(),
-                        service_online_sensor.send_state(
-                            publish.HASS_STATE_CONNECTED, qos=1, retain=True
-                        ),
-                    )
-                except CancelledError:
-                    pass
-                try:  # noqa: SIM105
-                    await service_online_sensor.send_state(
-                        publish.HASS_STATE_DISCONNECTED, retain=True
-                    )
-                except Exception:
-                    pass  # ignore trouble sending disconnect state
-            finally:
-                self._mqtt.disconnect()
-                await asyncio.sleep(0.5)  # wait for disconnect to complete gracefully
+            await self._publish_offline(service_online_sensor)
+        logger.debug("Probe run-task complete")
 
-        except CancelledError:
-            pass
-        finally:
-            logger.debug("Probe run-task complete")
+    async def _publish_offline(self, online_sensor: publish.HassEntity) -> None:
+        """Publish the offline state before a planned disconnect.
+
+        When the client is not connected, the broker has already published the
+        last will, which is the same offline state.
+        """
+        if not self._mqtt.is_connected():
+            return
+        try:
+            await asyncio.wait_for(
+                online_sensor.send_state(
+                    publish.HASS_STATE_DISCONNECTED, qos=1, retain=True
+                ),
+                OFFLINE_PUBLISH_TIMEOUT,
+            )
+        except TimeoutError:
+            logger.warning("Timed out publishing the offline state.")
 
 
 def load_configuration(config_file: str) -> box.Box:
@@ -452,33 +472,6 @@ def validate_config(config: box.Box) -> None:
                 )
 
 
-async def shutdown(sig: signal.Signals, loop: AbstractEventLoop):
-    """Cleanup tasks tied to the service's shutdown."""
-
-    if sig != signal.SIGHUP:
-        shutdown_event.set()
-
-    logger.info(
-        "Received %s signal from parent process %s. %s.",
-        sig.name,
-        os.getppid(),
-        "Restarting" if sig == signal.SIGHUP else "Shutting down",
-    )
-
-    tasks = [
-        t
-        for t in asyncio.all_tasks(loop=loop)
-        if t is not asyncio.current_task(loop=loop)
-    ]
-
-    if tasks:
-        logger.info("Cancelling %d outstanding tasks", len(tasks))
-        for task in tasks:
-            task.cancel()
-
-        logger.debug("All tasks cancelled.")
-
-
 async def main() -> None:
     """Start probe service."""
     parser = argparse.ArgumentParser(description="Home Assistant Net probe service.")
@@ -491,11 +484,22 @@ async def main() -> None:
     args = parser.parse_args()
 
     loop = asyncio.get_running_loop()
-    for sig in signal.SIGHUP, signal.SIGTERM, signal.SIGINT:
-        loop.add_signal_handler(
-            sig,
-            lambda s=sig: loop.create_task(shutdown(s, loop)),  # type: ignore
+    running: list[ProbeService] = []
+
+    def on_signal(sig: signal.Signals) -> None:
+        logger.info(
+            "Received %s signal from parent process %s. %s.",
+            sig.name,
+            os.getppid(),
+            "Restarting" if sig == signal.SIGHUP else "Shutting down",
         )
+        if sig != signal.SIGHUP:
+            shutdown_event.set()
+        for service in running:
+            service.stop()
+
+    for sig in signal.SIGHUP, signal.SIGTERM, signal.SIGINT:
+        loop.add_signal_handler(sig, on_signal, sig)
 
     while shutdown_event.is_set() is False:
         try:
@@ -523,7 +527,11 @@ async def main() -> None:
                 logger.info("Starting probe service...")
 
                 service = ProbeService(loop, config)
-                await service.run()
+                running.append(service)
+                try:
+                    await service.run()
+                finally:
+                    running.remove(service)
 
                 logger.info("Successfully stopped.")
 

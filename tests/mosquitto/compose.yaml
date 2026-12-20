@@ -1,0 +1,18 @@
+# Test broker for the integration tests. Not for production use.
+#   Start:  docker compose -f tests/mosquitto/compose.yaml up -d --wait
+#   Remove: docker compose -f tests/mosquitto/compose.yaml down -v
+# The port is kept away from 1883 so that a local broker does not interfere.
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.1.4-alpine  # listener_allow_anonymous needs 2.1
+    ports:
+      - "127.0.0.1:18840:1883"
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    # Docker accepts connections on the published port before Mosquitto
+    # listens. The health check lets `up --wait` wait for the broker itself.
+    healthcheck:
+      test: ["CMD", "mosquitto_sub", "-h", "127.0.0.1", "-p", "1883", "-t", "$$SYS/broker/version", "-C", "1", "-W", "2"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
