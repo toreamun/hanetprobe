@@ -9,6 +9,7 @@ import logging
 import logging.config
 import os
 import platform
+import re
 import signal
 from asyncio.events import AbstractEventLoop
 from asyncio.exceptions import CancelledError
@@ -50,7 +51,7 @@ DEFAULT_TRANSPORT: Final = "tcp"
 
 CONF_TEMPLATE: Final = {
     "service": {
-        "id": confuse.Optional(str, default=platform.node()),
+        "id": confuse.Optional(str, default=None),
         "name": confuse.Optional(str, default=DEFAULT_SERVICE_NAME),
         "log-level": confuse.Choice(
             ["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", None],
@@ -118,6 +119,8 @@ logger = logging.getLogger()
 shutdown_event = asyncio.Event()
 
 OFFLINE_PUBLISH_TIMEOUT: Final = 5.0
+# Docker and Podman name a container's host the first 12 hex digits of its ID.
+CONTAINER_ID_HOSTNAME: Final = re.compile("[0-9a-f]{12}")
 
 
 class ProbeService:
@@ -397,6 +400,8 @@ def load_configuration(config_file: str) -> box.Box:
     config.set_file(config_file)
     template_config = config.get(CONF_TEMPLATE)
 
+    if template_config.service["id"] is None:
+        template_config.service["id"] = _default_service_id()
     for ping_config in template_config.probes.ping:
         _resolve_ping_payload_size(ping_config)
 
@@ -421,6 +426,20 @@ def load_configuration(config_file: str) -> box.Box:
     validate_config(boxed_config)
 
     return boxed_config
+
+
+def _default_service_id() -> str:
+    """Use the host name, and warn if it is one a container got from its ID."""
+    hostname = platform.node()
+    if CONTAINER_ID_HOSTNAME.fullmatch(hostname):
+        logger.warning(
+            "service.id is not set, so the host name %s is used. It looks like a "
+            "container ID, which changes when the container is recreated, and "
+            "Home Assistant then sees a new device. Set service.id, or the "
+            "container's hostname.",
+            hostname,
+        )
+    return hostname
 
 
 def _resolve_ping_payload_size(ping_config: dict[str, Any]) -> None:

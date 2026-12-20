@@ -110,3 +110,29 @@ def test_ping_payload_size(
 
     assert config.probes.ping[0].payload_size == expected
     assert ("payload_size is deprecated" in caplog.text) == deprecated
+
+
+@pytest.mark.parametrize(
+    ("hostname", "service", "warned"),
+    [
+        ("3f2a9c1b7d4e", "", True),
+        ("3f2a9c1b7d4e", "service:\n  id: home\n", False),
+        ("nas", "", False),
+    ],
+)
+def test_warns_when_service_id_is_a_container_id(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    hostname: str,
+    service: str,
+    warned: bool,
+) -> None:
+    monkeypatch.setattr(probe_app.platform, "node", lambda: hostname)
+
+    config = probe_app.load_configuration(
+        write_config(tmp_path, f"{service}mqtt:\n  host: 127.0.0.1\n")
+    )
+
+    assert config.service.id == ("home" if service else hostname)
+    assert ("service.id is not set" in caplog.text) == warned
