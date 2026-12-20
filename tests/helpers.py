@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import queue
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -150,3 +152,51 @@ class Service:
         self._reader.join(timeout=2)
         if self._process.stdout is not None:
             self._process.stdout.close()
+
+
+class CuttableProxy:
+    """A TCP proxy to the test broker whose connections can be cut."""
+
+    def __init__(self) -> None:
+        self._server = socket.create_server((MQTT_HOST, 0))
+        self.port: int = self._server.getsockname()[1]
+        self._lock = threading.Lock()
+        self._sockets: list[socket.socket] = []
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                client, _ = self._server.accept()
+            except OSError:
+                return
+            broker = socket.create_connection((MQTT_HOST, MQTT_PORT))
+            with self._lock:
+                self._sockets += [client, broker]
+            for source, target in ((client, broker), (broker, client)):
+                threading.Thread(
+                    target=self._pipe, args=(source, target), daemon=True
+                ).start()
+
+    @staticmethod
+    def _pipe(source: socket.socket, target: socket.socket) -> None:
+        try:
+            while data := source.recv(65536):
+                target.sendall(data)
+        except OSError:
+            pass
+        finally:
+            target.close()
+
+    def cut(self) -> None:
+        """Abort every connection, as when the network fails."""
+        with self._lock:
+            sockets, self._sockets = self._sockets, []
+        for sock in sockets:
+            with contextlib.suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+            sock.close()
+
+    def close(self) -> None:
+        self._server.close()
+        self.cut()

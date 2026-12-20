@@ -19,6 +19,7 @@ from .helpers import (
     MQTT_HOST,
     MQTT_PORT,
     ONLINE_STATE,
+    CuttableProxy,
     Service,
     Subscriber,
     retained_state,
@@ -232,3 +233,21 @@ def test_killed_service_leaves_offline_state_by_last_will(
 
     assert subscriber.wait_for(ONLINE_STATE, "OFF", timeout=5)
     assert retained_state(service_id) == "OFF"
+
+
+def test_reconnects_after_connection_loss(
+    tmp_path: Path, subscriber: Subscriber, service_id: str
+) -> None:
+    proxy = CuttableProxy()
+    service = Service(write_service_config(tmp_path, service_id, proxy.port))
+    try:
+        assert subscriber.wait_for(ONLINE_STATE, "ON", timeout=10), service.output
+
+        proxy.cut()
+
+        assert subscriber.wait_for(ONLINE_STATE, "OFF", timeout=10), service.output
+        assert subscriber.wait_for(ONLINE_STATE, "ON", timeout=20), service.output
+        assert retained_state(service_id) == "ON"
+    finally:
+        service.kill()
+        proxy.close()
