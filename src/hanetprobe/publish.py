@@ -441,7 +441,11 @@ class CompositeAllConnectedPublisher:
     async def send_state(self) -> None:
         """Send measurement to MQTT topic."""
         states = [p.state.current for p in self.probes]
-        all_is_down = all(state is None or state.rtt is None for state in states)
+        if None in states:
+            # Until each probe has measured, a lost first measurement would
+            # show as disconnected at every start.
+            return
+        all_is_down = all(state.rtt is None for state in states if state)
         state = HASS_STATE_DISCONNECTED if all_is_down else HASS_STATE_CONNECTED
         await self._sensor.send_state(state)
 
