@@ -25,7 +25,8 @@ HASS_STATE_CLASS_MEASUREMENT: Final = "measurement"
 HASS_STATE_CLASS_TOTAL_INCREASING: Final = "total_increasing"
 HASS_STATE_CONNECTED: Final = "ON"
 HASS_STATE_DISCONNECTED: Final = "OFF"
-HASS_STATE_UNAVAILABLE: Final = "unavailable"
+# Home Assistant shows a sensor as unknown when its state payload is "None".
+HASS_STATE_UNKNOWN: Final = "None"
 HASS_UNIT_DATA_BYTES: Final = "B"
 HASS_UNIT_PERCENTAGE: Final = "%"
 HASS_UNIT_TIME_MILLISECONDS: Final = "ms"
@@ -273,7 +274,7 @@ class ProbePublisher:
 
         def to_hass_numeric(value: float | None) -> float | str:
             if value is None:
-                return HASS_STATE_UNAVAILABLE
+                return HASS_STATE_UNKNOWN
             return round(value, precision) if precision > 0 else round(value)
 
         pub_tasks = []
@@ -317,7 +318,7 @@ class ProbePublisher:
 
             pub_tasks.append(
                 self._sensors[SensorCode.JITTER_GRADE].send_state(
-                    HASS_STATE_UNAVAILABLE
+                    HASS_STATE_UNKNOWN
                     if jitter is None or average is None
                     else to_hass_numeric(100 * jitter / average)
                 )

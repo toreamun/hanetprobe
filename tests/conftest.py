@@ -52,7 +52,13 @@ class ScriptedProbe(common.ProbeBase):
     ) -> None:
         super().__init__(
             logging.getLogger(__name__),
-            box.Box(name=name, interval=0, timeout=1, history_len=history_len),
+            box.Box(
+                name=name,
+                interval=0,
+                timeout=1,
+                history_len=history_len,
+                publish_precision=1,
+            ),
         )
         self._rtts = iter(rtts)
 
