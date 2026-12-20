@@ -153,7 +153,12 @@ class ProbeService:
         self._stop_requested = False
 
     def stop(self) -> None:
-        """Stop the service: publish the offline state and disconnect."""
+        """Stop the service: publish the offline state and disconnect.
+
+        A repeated stop, such as a second signal, does not interrupt that.
+        """
+        if self._stop_requested:
+            return
         self._stop_requested = True
         if self._run_task is not None:
             self._run_task.cancel()

@@ -185,3 +185,21 @@ def test_sigterm_while_broker_is_unreachable(tmp_path: Path, service_id: str) ->
     finally:
         if service.poll() is None:
             service.kill()
+
+
+def test_repeated_signal_while_stopping(tmp_path: Path, service_id: str) -> None:
+    subscriber = Subscriber(f"homeassistant/binary_sensor/ha_net_probe_{service_id}/#")
+    service = start_service(tmp_path, service_id)
+    try:
+        assert subscriber.wait_for(ONLINE_STATE, "ON", timeout=10), "never online"
+
+        service.send_signal(signal.SIGINT)
+        service.send_signal(signal.SIGINT)
+        output, _ = service.communicate(timeout=10)
+
+        assert service.returncode == 0, output
+        assert retained_state(service_id) == "OFF", output
+    finally:
+        if service.poll() is None:
+            service.kill()
+        subscriber.close()
