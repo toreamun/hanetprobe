@@ -329,23 +329,8 @@ class ProbeService:
 
     async def run(self) -> None:
         """Run service."""
-        service_online_sensor = publish.HassEntity(
-            mqtt=self._mqtt,
-            component=publish.HASS_COMPONENT_BINARY_SENSOR,
-            node_id=self._node_id,
-            object_id=common.APPNAME,
-            hass_config={
-                publish.HASS_CONF_DEVICE_CLASS: publish.HASS_DEVICE_CLASS_CONNECTIVITY,
-                publish.HASS_CONF_ENTITY_CATEGORY: publish.HASS_ENTITY_CATEGORY_DIAGNOSTIC,
-                publish.HASS_CONF_DEVICE: {
-                    publish.HASS_ATTR_NAME: self._config.service.name,
-                    publish.HASS_ATTR_IDENTIFIERS: self._node_id,
-                    publish.HASS_ATTR_MANUFACTURER: "Tore Amundsen",
-                    publish.HASS_ATTR_MODEL: "Python",
-                    publish.HASS_ATTR_SW_VERSION: __version__,
-                },
-            },
-            update_interval=None,
+        service_online_sensor = make_online_sensor(
+            self._mqtt, self._node_id, self._config.service.name
         )
 
         self._online_sensor = service_online_sensor
@@ -397,6 +382,30 @@ class ProbeService:
             )
         except TimeoutError:
             logger.warning("Timed out publishing the offline state.")
+
+
+def make_online_sensor(
+    mqtt: asyncio_paho.AsyncioPahoClient, node_id: str, service_name: str
+) -> publish.HassEntity:
+    """Create the binary sensor for the service's online state."""
+    return publish.HassEntity(
+        mqtt=mqtt,
+        component=publish.HASS_COMPONENT_BINARY_SENSOR,
+        node_id=node_id,
+        object_id=common.APPNAME,
+        hass_config={
+            publish.HASS_CONF_DEVICE_CLASS: publish.HASS_DEVICE_CLASS_CONNECTIVITY,
+            publish.HASS_CONF_ENTITY_CATEGORY: publish.HASS_ENTITY_CATEGORY_DIAGNOSTIC,
+            publish.HASS_CONF_DEVICE: {
+                publish.HASS_ATTR_NAME: service_name,
+                publish.HASS_ATTR_IDENTIFIERS: node_id,
+                publish.HASS_ATTR_MANUFACTURER: "Tore Amundsen",
+                publish.HASS_ATTR_MODEL: "Python",
+                publish.HASS_ATTR_SW_VERSION: __version__,
+            },
+        },
+        update_interval=None,
+    )
 
 
 def load_configuration(config_file: str) -> box.Box:
