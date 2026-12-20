@@ -372,7 +372,9 @@ class ProbeService:
                     self._run_task.uncancel()
             finally:
                 # Also when the service ends with an error: a clean disconnect
-                # keeps the broker from publishing the last will.
+                # keeps the broker from publishing the last will. From here on,
+                # a stop must not interrupt this, nor a reconnect publish online.
+                self._stop_requested = True
                 await self._publish_offline(service_online_sensor)
         logger.debug("Probe run-task complete")
 

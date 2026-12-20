@@ -13,6 +13,7 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import paho.mqtt.client as mqtt
 import pytest
@@ -254,20 +255,6 @@ def test_sigterm_while_broker_is_unreachable(
     assert service.wait() == 0, service.output
 
 
-def test_repeated_signal_while_stopping(
-    start_service: Callable[..., Service], subscriber: Subscriber, service_id: str
-) -> None:
-    service = start_service()
-    assert subscriber.wait_for(ONLINE_STATE, "ON", timeout=10), service.output
-
-    service.send_signal(signal.SIGINT)
-    assert service.wait_for_output("Shutting down", timeout=5), service.output
-    service.send_signal(signal.SIGINT)
-
-    assert service.wait() == 0, service.output
-    assert retained_state(service_id) == "OFF", service.output
-
-
 def test_exits_when_no_probes_are_configured(
     start_service: Callable[..., Service],
 ) -> None:
@@ -291,5 +278,75 @@ async def test_unexpected_error_still_publishes_offline_state(
 
     with pytest.RaisesGroup(RuntimeError, allow_unwrapped=True, flatten_subgroups=True):
         await asyncio.wait_for(service.run(), timeout=10)
+
+    assert retained_state(service_id) == "OFF"
+
+
+@pytest.fixture
+def slow_offline_publish(monkeypatch: pytest.MonkeyPatch) -> asyncio.Event:
+    """Hold the offline state publish open for a while; set when it starts."""
+    started = asyncio.Event()
+    send_state = publish.HassEntity.send_state
+
+    async def slow(
+        self: publish.HassEntity, value: Any, qos: int = 0, retain: bool = False
+    ) -> None:
+        if value == publish.HASS_STATE_DISCONNECTED:
+            started.set()
+            await asyncio.sleep(0.3)
+        await send_state(self, value, qos, retain)
+
+    monkeypatch.setattr(publish.HassEntity, "send_state", slow)
+    return started
+
+
+def in_process_service(tmp_path: Path, service_id: str) -> probe_app.ProbeService:
+    config = probe_app.load_configuration(
+        str(write_config(tmp_path, service_id, MQTT_PORT, DNS_PROBE))
+    )
+    return probe_app.ProbeService(asyncio.get_running_loop(), config)
+
+
+async def test_second_stop_does_not_interrupt_offline_publish(
+    tmp_path: Path,
+    service_id: str,
+    subscriber: Subscriber,
+    slow_offline_publish: asyncio.Event,
+) -> None:
+    service = in_process_service(tmp_path, service_id)
+    run = asyncio.create_task(service.run())
+    assert await asyncio.to_thread(subscriber.wait_for, ONLINE_STATE, "ON", 10)
+
+    service.stop()
+    await asyncio.wait_for(slow_offline_publish.wait(), timeout=5)
+    service.stop()
+    await asyncio.wait_for(run, timeout=10)
+
+    assert retained_state(service_id) == "OFF"
+
+
+async def test_stop_during_offline_publish_after_an_error(
+    tmp_path: Path,
+    service_id: str,
+    subscriber: Subscriber,
+    slow_offline_publish: asyncio.Event,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    failing = asyncio.Event()
+
+    async def fail(*_args: object) -> None:
+        await failing.wait()
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(publish.ProbePublisher, "send_state", fail)
+    service = in_process_service(tmp_path, service_id)
+    run = asyncio.create_task(service.run())
+    assert await asyncio.to_thread(subscriber.wait_for, ONLINE_STATE, "ON", 10)
+
+    failing.set()
+    await asyncio.wait_for(slow_offline_publish.wait(), timeout=5)
+    service.stop()
+    with pytest.RaisesGroup(RuntimeError, allow_unwrapped=True, flatten_subgroups=True):
+        await asyncio.wait_for(run, timeout=10)
 
     assert retained_state(service_id) == "OFF"
