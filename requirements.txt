@@ -1,7 +1,8 @@
-asyncio-paho
+asyncio-paho>=1.0,<2
 confuse
 dnspython
 icmplib~=3.0
+paho-mqtt>=2.2,<3
 python-box~=6.0
 python-slugify
 types-python-slugify
