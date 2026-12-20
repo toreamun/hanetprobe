@@ -36,6 +36,25 @@ async def test_disconnected_when_latest_measurement_of_all_probes_lost(
     assert mqtt.last_payload("/state") == expected
 
 
+async def test_no_state_until_every_probe_has_measured() -> None:
+    lost = ScriptedProbe("lost", [None, None])
+    answering = ScriptedProbe("answering", [10.0])
+    mqtt = FakeMqtt()
+    compound = publish.CompositeAllConnectedPublisher(
+        box.Box(name="internet"), [lost, answering], mqtt.client, "node"
+    )
+
+    await lost.probe()
+    await compound.send_state()
+    assert mqtt.published == []
+
+    await answering.probe()
+    await compound.send_state()
+    await lost.probe()
+    await compound.send_state()
+    assert [m.payload for m in mqtt.published] == ["ON", "ON"]
+
+
 def test_compound_probe_without_its_probes_names_itself() -> None:
     config = box.Box(name="internet", probes=[{"type": "dns", "name": "missing"}])
 

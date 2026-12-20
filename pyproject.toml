@@ -73,6 +73,7 @@ convention = "pep257"
 [tool.mypy]
 files = ["src", "tests"]
 python_version = "3.11"
+strict = true
 
 [[tool.mypy.overrides]]
 module = ["confuse", "icmplib"]

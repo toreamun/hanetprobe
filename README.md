@@ -153,6 +153,7 @@ logging:
 - host: MQTT server host address. Required.
 - port: Optional. Defaults to 1883.
 - transport: tcp or websockets. Defaults to tcp.
+- connect-timeout: seconds to wait when opening the connection to the MQTT server, including the websocket handshake. Defaults to 1.0. The service cannot measure while the connection is being opened, so keep it short; raise it only for a server that is slow to reach, such as over a VPN.
 - username: optional.
 - password: optional.
 

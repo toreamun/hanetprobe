@@ -17,5 +17,5 @@ The result of one attempt by a **Probe**: either a round-trip time, or lost when
 _Avoid_: Sample, result, ping
 
 **Compound probe**:
-A connectivity state derived from several **Probes**: disconnected when the latest **Measurement** of every one of its **Probes** was lost, otherwise connected.
+A connectivity state derived from several **Probes**: disconnected when the latest **Measurement** of every one of its **Probes** was lost, otherwise connected. It has no state until each of its **Probes** has made a **Measurement**.
 _Avoid_: All-down, all connected, composite

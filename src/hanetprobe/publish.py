@@ -60,6 +60,49 @@ REQUIRED_AVERAGE_HISTORY_PERCENT: Final = 40
 logger = logging.getLogger(__name__)
 
 
+class PublishErrorLog:
+    """Log a failing publish once, and when publishing works again.
+
+    While the broker is unreachable every sensor of every probe fails to
+    publish at every measurement; a warning for each would flood the log.
+    Publishing counts as working again only after a run of publishes without
+    errors, so a broker that is slow now and then does not flood it either.
+    """
+
+    RECOVERED_AFTER: Final = 20
+
+    def __init__(self) -> None:
+        """Initialize PublishErrorLog: publishing is assumed to work."""
+        self._failing = False
+        self._successes = 0
+
+    def failed(self, what: str, error: object) -> None:
+        """Log a failed publish, unless publishing already fails."""
+        self._successes = 0
+        if self._failing:
+            logger.debug("Error publishing %s: %s", what, error)
+            return
+        self._failing = True
+        logger.warning(
+            "Error publishing %s: %s. Further errors are not logged until "
+            "publishing works again.",
+            what,
+            error,
+        )
+
+    def succeeded(self) -> None:
+        """Log that publishing works again, if it failed."""
+        if not self._failing:
+            return
+        self._successes += 1
+        if self._successes >= self.RECOVERED_AFTER:
+            self._failing = False
+            logger.info("Publishing to MQTT works again.")
+
+
+publish_errors = PublishErrorLog()
+
+
 def slugify(text: str | None, *, separator: str = "_") -> str:
     """Slugify a given text."""
     if text == "" or text is None:
@@ -116,12 +159,11 @@ class HassEntity:
             await self._mqtt.asyncio_publish(self.config_topic, config_str, retain=True)
         except Exception as ex:
             # Configurations are published again after the next reconnect.
-            logger.warning(
-                "Error publishing %s config to topic %s: %s",
-                self._component,
-                self.config_topic,
-                ex,
+            publish_errors.failed(
+                f"{self._component} config to {self.config_topic}", ex
             )
+        else:
+            publish_errors.succeeded()
 
     async def send_state(self, value: Any, qos: int = 0, retain: bool = False) -> None:
         """Send state to MQTT topic."""
@@ -134,12 +176,9 @@ class HassEntity:
         try:
             await self._mqtt.asyncio_publish(str(self.state_topic), value, qos, retain)
         except Exception as ex:
-            logger.warning(
-                "Error publishing %s state to topic %s: %s",
-                self._component,
-                self.state_topic,
-                ex,
-            )
+            publish_errors.failed(f"{self._component} state to {self.state_topic}", ex)
+        else:
+            publish_errors.succeeded()
 
 
 class SensorCode(Enum):
@@ -155,6 +194,25 @@ class SensorCode(Enum):
     BYTES_RECEIVED = "bytes received"
 
 
+def probe_object_ids(probe_type: str, probe_name: str) -> list[str]:
+    """Get the object ids of a probe's entities, which their ids are made from."""
+    return [f"{probe_type} {probe_name} {code.value}" for code in SensorCode]
+
+
+def compound_object_id(name: str) -> str:
+    """Get the object id of a compound probe's entity."""
+    return f"all connected {name}"
+
+
+def measurement_cycle(probe: common.ProbeBase) -> float:
+    """Get the longest time between two measurements of a probe.
+
+    A measurement starts each interval, but one that times out may take
+    longer than that.
+    """
+    return float(max(probe.probe_config.interval, probe.probe_config.timeout))
+
+
 class ProbePublisher:
     """Probe mqtt publisher."""
 
@@ -168,7 +226,7 @@ class ProbePublisher:
         self._probe = probe
         self._mqtt = mqtt
 
-        update_interval = self._probe.probe_config.interval
+        update_interval = measurement_cycle(probe)
 
         base_object_id = f"{probe.probe_type} {probe.name}"
         self._sensors = {
@@ -286,24 +344,16 @@ class ProbePublisher:
 
         pub_tasks = []
 
-        if (
-            self._probe.state.current is not None
-            and self._probe.state.current.rtt is not None
-        ):
-            pub_tasks.append(
-                self._sensors[SensorCode.RTT].send_state(
-                    to_hass_numeric(self._probe.state.current.rtt)
-                )
+        current = self._probe.state.current
+        rtt = None if current is None else current.rtt
+        # A lost measurement has no round-trip time: unknown, rather than the
+        # previous one until the sensor expires and becomes unavailable.
+        pub_tasks.append(self._sensors[SensorCode.RTT].send_state(to_hass_numeric(rtt)))
+        pub_tasks.append(
+            self._sensors[SensorCode.CONNECTIVITY].send_state(
+                HASS_STATE_DISCONNECTED if rtt is None else HASS_STATE_CONNECTED
             )
-            pub_tasks.append(
-                self._sensors[SensorCode.CONNECTIVITY].send_state(HASS_STATE_CONNECTED)
-            )
-        else:
-            pub_tasks.append(
-                self._sensors[SensorCode.CONNECTIVITY].send_state(
-                    HASS_STATE_DISCONNECTED
-                )
-            )
+        )
 
         if self._probe.history_fill_factor >= REQUIRED_AVERAGE_HISTORY_PERCENT:
             average = self._probe.get_average()
@@ -325,8 +375,9 @@ class ProbePublisher:
 
             pub_tasks.append(
                 self._sensors[SensorCode.JITTER_GRADE].send_state(
+                    # Undefined when every round-trip time was 0.
                     HASS_STATE_UNKNOWN
-                    if jitter is None or average is None
+                    if jitter is None or not average
                     else to_hass_numeric(100 * jitter / average)
                 )
             )
@@ -371,12 +422,12 @@ class CompositeAllConnectedPublisher:
         self._mqtt = mqtt
         self._node_id = node_id
 
-        update_interval = min(p.probe_config.interval for p in probes)
+        update_interval = min(measurement_cycle(p) for p in probes)
         self._sensor = HassEntity(
             mqtt=mqtt,
             component=HASS_COMPONENT_BINARY_SENSOR,
             node_id=node_id,
-            object_id=f"all connected {pub_config.name}",
+            object_id=compound_object_id(pub_config.name),
             hass_config={
                 HASS_CONF_DEVICE_CLASS: HASS_DEVICE_CLASS_CONNECTIVITY,
             },
@@ -390,7 +441,11 @@ class CompositeAllConnectedPublisher:
     async def send_state(self) -> None:
         """Send measurement to MQTT topic."""
         states = [p.state.current for p in self.probes]
-        all_is_down = all(state is None or state.rtt is None for state in states)
+        if None in states:
+            # Until each probe has measured, a lost first measurement would
+            # show as disconnected at every start.
+            return
+        all_is_down = all(state.rtt is None for state in states if state)
         state = HASS_STATE_DISCONNECTED if all_is_down else HASS_STATE_CONNECTED
         await self._sensor.send_state(state)
 
