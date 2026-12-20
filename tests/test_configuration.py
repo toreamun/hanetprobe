@@ -118,6 +118,7 @@ def test_ping_payload_size(
         ("3f2a9c1b7d4e", "", True),
         ("3f2a9c1b7d4e", "service:\n  id: home\n", False),
         ("nas", "", False),
+        ("3f2a9c1b7d4e-web", "", False),
     ],
 )
 def test_warns_when_service_id_is_a_container_id(

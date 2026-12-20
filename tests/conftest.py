@@ -9,6 +9,7 @@ from typing import Any, cast
 
 import asyncio_paho
 import box
+import pytest
 
 from hanetprobe import common
 
@@ -47,6 +48,9 @@ class FakeMqtt:
         return matches[-1].payload
 
 
+_EXHAUSTED: Any = object()
+
+
 class ScriptedProbe(common.ProbeBase):
     """A probe whose round-trip times are given in advance; None is lost."""
 
@@ -70,5 +74,9 @@ class ScriptedProbe(common.ProbeBase):
         return "ping"
 
     async def _probe_action(self) -> common.ProbeResult:
-        rtt = next(self._rtts)
+        # ProbeBase turns an exception into a lost measurement, so a test that
+        # probes more often than it scripted would otherwise pass silently.
+        rtt = next(self._rtts, _EXHAUSTED)
+        if rtt is _EXHAUSTED:
+            pytest.fail(f"probe {self.name} has no more scripted round-trip times")
         return common.ProbeResult(rtt, 64, 0 if rtt is None else 64)
