@@ -1,0 +1,306 @@
+{
+  "homeassistant/binary_sensor/ha_net_probe_nas/all_connected_internet/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "device_class": "connectivity",
+      "expire_after": 3,
+      "force_update": true,
+      "name": "all connected Internet",
+      "state_topic": "homeassistant/binary_sensor/ha_net_probe_nas/all_connected_internet/state",
+      "unique_id": "ha_net_probe_nas_all_connected_internet"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/binary_sensor/ha_net_probe_nas/dns_google_dns_connectivity/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "device_class": "connectivity",
+      "expire_after": 4,
+      "force_update": true,
+      "name": "dns Google DNS connectivity",
+      "state_topic": "homeassistant/binary_sensor/ha_net_probe_nas/dns_google_dns_connectivity/state",
+      "unique_id": "ha_net_probe_nas_dns_google_dns_connectivity"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/binary_sensor/ha_net_probe_nas/ha_net_probe/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas",
+        "manufacturer": "Tore Amundsen",
+        "model": "Python",
+        "name": "Home net",
+        "sw_version": "<version>"
+      },
+      "device_class": "connectivity",
+      "entity_category": "diagnostic",
+      "force_update": true,
+      "name": "ha-net-probe",
+      "state_topic": "homeassistant/binary_sensor/ha_net_probe_nas/ha_net_probe/state",
+      "unique_id": "ha_net_probe_nas_ha_net_probe"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/binary_sensor/ha_net_probe_nas/ping_router_1_connectivity/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "device_class": "connectivity",
+      "expire_after": 3,
+      "force_update": true,
+      "name": "ping Router 1 connectivity",
+      "state_topic": "homeassistant/binary_sensor/ha_net_probe_nas/ping_router_1_connectivity/state",
+      "unique_id": "ha_net_probe_nas_ping_router_1_connectivity"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_average_loss/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "expire_after": 4,
+      "force_update": true,
+      "icon": "mdi:close-network",
+      "name": "dns Google DNS average loss",
+      "state_class": "measurement",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_average_loss/state",
+      "unique_id": "ha_net_probe_nas_dns_google_dns_average_loss",
+      "unit_of_measurement": "%"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_average_rtt/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "expire_after": 4,
+      "force_update": true,
+      "icon": "mdi:timer",
+      "name": "dns Google DNS average rtt",
+      "state_class": "measurement",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_average_rtt/state",
+      "unique_id": "ha_net_probe_nas_dns_google_dns_average_rtt",
+      "unit_of_measurement": "ms"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_bytes_received/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "entity_category": "diagnostic",
+      "expire_after": 4,
+      "force_update": true,
+      "icon": "mdi:download-network",
+      "name": "dns Google DNS bytes received",
+      "state_class": "total_increasing",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_bytes_received/state",
+      "unique_id": "ha_net_probe_nas_dns_google_dns_bytes_received",
+      "unit_of_measurement": "B"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_bytes_sent/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "entity_category": "diagnostic",
+      "expire_after": 4,
+      "force_update": true,
+      "icon": "mdi:upload-network",
+      "name": "dns Google DNS bytes sent",
+      "state_class": "total_increasing",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_bytes_sent/state",
+      "unique_id": "ha_net_probe_nas_dns_google_dns_bytes_sent",
+      "unit_of_measurement": "B"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_jitter/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "expire_after": 4,
+      "force_update": true,
+      "icon": "mdi:timer",
+      "name": "dns Google DNS jitter",
+      "state_class": "measurement",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_jitter/state",
+      "unique_id": "ha_net_probe_nas_dns_google_dns_jitter",
+      "unit_of_measurement": "ms"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_jitter_grade/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "expire_after": 4,
+      "force_update": true,
+      "name": "dns Google DNS jitter grade",
+      "state_class": "measurement",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_jitter_grade/state",
+      "unique_id": "ha_net_probe_nas_dns_google_dns_jitter_grade",
+      "unit_of_measurement": "%"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_rtt/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "expire_after": 4,
+      "force_update": true,
+      "icon": "mdi:timer",
+      "name": "dns Google DNS rtt",
+      "state_class": "measurement",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/dns_google_dns_rtt/state",
+      "unique_id": "ha_net_probe_nas_dns_google_dns_rtt",
+      "unit_of_measurement": "ms"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/ping_router_1_average_loss/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "expire_after": 3,
+      "force_update": true,
+      "icon": "mdi:close-network",
+      "name": "ping Router 1 average loss",
+      "state_class": "measurement",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/ping_router_1_average_loss/state",
+      "unique_id": "ha_net_probe_nas_ping_router_1_average_loss",
+      "unit_of_measurement": "%"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/ping_router_1_average_rtt/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "expire_after": 3,
+      "force_update": true,
+      "icon": "mdi:timer",
+      "name": "ping Router 1 average rtt",
+      "state_class": "measurement",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/ping_router_1_average_rtt/state",
+      "unique_id": "ha_net_probe_nas_ping_router_1_average_rtt",
+      "unit_of_measurement": "ms"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/ping_router_1_bytes_received/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "entity_category": "diagnostic",
+      "expire_after": 3,
+      "force_update": true,
+      "icon": "mdi:download-network",
+      "name": "ping Router 1 bytes received",
+      "state_class": "total_increasing",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/ping_router_1_bytes_received/state",
+      "unique_id": "ha_net_probe_nas_ping_router_1_bytes_received",
+      "unit_of_measurement": "B"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/ping_router_1_bytes_sent/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "entity_category": "diagnostic",
+      "expire_after": 3,
+      "force_update": true,
+      "icon": "mdi:upload-network",
+      "name": "ping Router 1 bytes sent",
+      "state_class": "total_increasing",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/ping_router_1_bytes_sent/state",
+      "unique_id": "ha_net_probe_nas_ping_router_1_bytes_sent",
+      "unit_of_measurement": "B"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/ping_router_1_jitter/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "expire_after": 3,
+      "force_update": true,
+      "icon": "mdi:timer",
+      "name": "ping Router 1 jitter",
+      "state_class": "measurement",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/ping_router_1_jitter/state",
+      "unique_id": "ha_net_probe_nas_ping_router_1_jitter",
+      "unit_of_measurement": "ms"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/ping_router_1_jitter_grade/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "expire_after": 3,
+      "force_update": true,
+      "name": "ping Router 1 jitter grade",
+      "state_class": "measurement",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/ping_router_1_jitter_grade/state",
+      "unique_id": "ha_net_probe_nas_ping_router_1_jitter_grade",
+      "unit_of_measurement": "%"
+    },
+    "qos": 0,
+    "retain": true
+  },
+  "homeassistant/sensor/ha_net_probe_nas/ping_router_1_rtt/config": {
+    "payload": {
+      "device": {
+        "identifiers": "ha-net-probe_nas"
+      },
+      "expire_after": 3,
+      "force_update": true,
+      "icon": "mdi:timer",
+      "name": "ping Router 1 rtt",
+      "state_class": "measurement",
+      "state_topic": "homeassistant/sensor/ha_net_probe_nas/ping_router_1_rtt/state",
+      "unique_id": "ha_net_probe_nas_ping_router_1_rtt",
+      "unit_of_measurement": "ms"
+    },
+    "qos": 0,
+    "retain": true
+  }
+}

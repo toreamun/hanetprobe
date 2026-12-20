@@ -9,11 +9,13 @@ import logging
 import logging.config
 import os
 import platform
+import re
 import signal
+import sys
 from asyncio.events import AbstractEventLoop
 from asyncio.exceptions import CancelledError
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Final
+from typing import Any, Final
 
 import asyncio_paho
 import box
@@ -50,7 +52,7 @@ DEFAULT_TRANSPORT: Final = "tcp"
 
 CONF_TEMPLATE: Final = {
     "service": {
-        "id": confuse.Optional(str, default=platform.node()),
+        "id": confuse.Optional(str, default=None),
         "name": confuse.Optional(str, default=DEFAULT_SERVICE_NAME),
         "log-level": confuse.Choice(
             ["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG", None],
@@ -85,7 +87,8 @@ CONF_TEMPLATE: Final = {
                 "interval": confuse.Optional(float, DEFAULT_PROBE_INTERVAL),
                 "timeout": confuse.Optional(float, DEFAULT_PROBE_TIMEOUT),
                 "history-len": confuse.Optional(int, DEFAULT_SENSOR_HISTORY_LEN),
-                "payload_size": confuse.Optional(int, DEFAULT_PROBE_PING_PAYLOAD_SIZE),
+                "payload-size": confuse.Optional(int, None),
+                "payload_size": confuse.Optional(int, None),  # deprecated
                 "publish-precision": confuse.Optional(
                     int, DEFAULT_PROBE_PUBLISH_PRECISION
                 ),
@@ -116,6 +119,11 @@ logger = logging.getLogger()
 
 shutdown_event = asyncio.Event()
 
+OFFLINE_PUBLISH_TIMEOUT: Final = 5.0
+EXIT_CONFIGURATION_ERROR: Final = 1
+# Docker and Podman name a container's host the first 12 hex digits of its ID.
+CONTAINER_ID_HOSTNAME: Final = re.compile("[0-9a-f]{12}")
+
 
 class ProbeService:
     """Probe service."""
@@ -143,41 +151,45 @@ class ProbeService:
         self._online_sensor: publish.HassEntity | None = None
         # Discovery configs to republish after reconnect (broker may have lost retained messages)
         self._config_senders: list[Callable[[], Awaitable[None]]] = []
+        self._run_task: asyncio.Task[None] | None = None
+        self._stop_requested = False
+
+    def stop(self) -> None:
+        """Stop the service: publish the offline state and disconnect.
+
+        A repeated stop, such as a second signal, does not interrupt that.
+        """
+        if self._stop_requested:
+            return
+        self._stop_requested = True
+        if self._run_task is not None:
+            self._run_task.cancel()
 
     async def _run_probes(self):
-        tasks = []
-
         publisher_lookup = {}
         for pub in self._compound_publisher:
             self._config_senders.append(pub.send_configuration)
-            asyncio.create_task(pub.send_configuration())  # noqa: RUF006
 
-            # make lookup dictionary (from probe instace to compound publisher)
+            # make lookup dictionary (from probe instance to compound publisher)
             for probe in pub.probes:
                 publisher_lookup.setdefault(probe, []).append(pub)
-
-        async def on_update_published(probe: common.ProbeBase) -> None:
-            publishers = publisher_lookup.get(probe)
-            if publishers:
-                try:
-                    publish_tasks = (publisher.send_state() for publisher in publishers)
-                    await asyncio.gather(*publish_tasks)
-                except CancelledError:
-                    pass
-
-        # start probes
-        for probe in self._probes:
-            tasks.append(
-                asyncio.create_task(self._run_probe(probe, on_update_published))
-            )
-
-        logger.info(
-            "%d probe(s) started: %s",
-            len(self._probes),
-            [p.name for p in self._probes],
+        await asyncio.gather(
+            *(pub.send_configuration() for pub in self._compound_publisher)
         )
 
-        await asyncio.gather(*tasks)
+        async def on_update_published(probe: common.ProbeBase) -> None:
+            publishers = publisher_lookup.get(probe, [])
+            await asyncio.gather(*(publisher.send_state() for publisher in publishers))
+
+        # A task group cancels the other probes if one fails.
+        async with asyncio.TaskGroup() as probes:
+            for probe in self._probes:
+                probes.create_task(self._run_probe(probe, on_update_published))
+            logger.info(
+                "%d probe(s) started: %s",
+                len(self._probes),
+                [p.name for p in self._probes],
+            )
 
     async def _run_probe(
         self,
@@ -195,6 +207,7 @@ class ProbeService:
                 await asyncio.gather(publisher.send_state(), published_callback(probe))
         except CancelledError:
             logger.debug("Probe query loop '%s' cancelled.", probe.name)
+            raise
 
     async def _on_mqtt_connect(self, reason_code: ReasonCode) -> None:
         if not reason_code.is_failure:
@@ -221,6 +234,9 @@ class ProbeService:
             await asyncio.gather(*(sender() for sender in self._config_senders))
         except Exception as ex:
             logger.warning("Error republishing configuration after reconnect: %s", ex)
+        if self._stop_requested:
+            # The offline state is being published; online must not follow it.
+            return
         await self._online_sensor.send_state(
             publish.HASS_STATE_CONNECTED, qos=1, retain=True
         )
@@ -313,61 +329,83 @@ class ProbeService:
 
     async def run(self) -> None:
         """Run service."""
-        if len(self._probes) == 0:
-            logger.info("No probes configured. Exit.")
-            return
-
-        service_online_sensor = publish.HassEntity(
-            mqtt=self._mqtt,
-            component=publish.HASS_COMPONENT_BINARY_SENSOR,
-            node_id=self._node_id,
-            object_id=common.APPNAME,
-            hass_config={
-                publish.HASS_CONF_DEVICE_CLASS: publish.HASS_DEVICE_CLASS_CONNECTIVITY,
-                publish.HASS_CONF_ENTITY_CATEGORY: publish.HASS_ENTITY_CATEGORY_DIAGNOSTIC,
-                publish.HASS_CONF_DEVICE: {
-                    publish.HASS_ATTR_NAME: self._config.service.name,
-                    publish.HASS_ATTR_IDENTIFIERS: self._node_id,
-                    publish.HASS_ATTR_MANUFACTURER: "Tore Amundsen",
-                    publish.HASS_ATTR_MODEL: "Python",
-                    publish.HASS_ATTR_SW_VERSION: __version__,
-                },
-            },
-            update_interval=None,
+        service_online_sensor = make_online_sensor(
+            self._mqtt, self._node_id, self._config.service.name
         )
 
         self._online_sensor = service_online_sensor
         self._configure_mqtt(service_online_sensor.state_topic)
 
-        try:
-            await self._connect_mqtt()
+        self._run_task = asyncio.current_task()
+        if self._stop_requested:
+            return
+        # Leaving the context disconnects and waits until DISCONNECT is sent.
+        async with self._mqtt:
             try:
+                await self._connect_mqtt()
                 await service_online_sensor.send_configuration()
                 logger.info("Sensor configurations published to MQTT.")
-
-                try:  # noqa: SIM105
-                    await asyncio.gather(
-                        self._run_probes(),
+                async with asyncio.TaskGroup() as tasks:
+                    tasks.create_task(self._run_probes())
+                    tasks.create_task(
                         service_online_sensor.send_state(
                             publish.HASS_STATE_CONNECTED, qos=1, retain=True
-                        ),
+                        )
                     )
-                except CancelledError:
-                    pass
-                try:  # noqa: SIM105
-                    await service_online_sensor.send_state(
-                        publish.HASS_STATE_DISCONNECTED, retain=True
-                    )
-                except Exception:
-                    pass  # ignore trouble sending disconnect state
+            except CancelledError:
+                if not self._stop_requested:
+                    raise
+                if self._run_task is not None:
+                    self._run_task.uncancel()
             finally:
-                self._mqtt.disconnect()
-                await asyncio.sleep(0.5)  # wait for disconnect to complete gracefully
+                # Also when the service ends with an error: a clean disconnect
+                # keeps the broker from publishing the last will. From here on,
+                # a stop must not interrupt this, nor a reconnect publish online.
+                self._stop_requested = True
+                await self._publish_offline(service_online_sensor)
+        logger.debug("Probe run-task complete")
 
-        except CancelledError:
-            pass
-        finally:
-            logger.debug("Probe run-task complete")
+    async def _publish_offline(self, online_sensor: publish.HassEntity) -> None:
+        """Publish the offline state before a planned disconnect.
+
+        When the client is not connected, the broker has already published the
+        last will, which is the same offline state.
+        """
+        if not self._mqtt.is_connected():
+            return
+        try:
+            await asyncio.wait_for(
+                online_sensor.send_state(
+                    publish.HASS_STATE_DISCONNECTED, qos=1, retain=True
+                ),
+                OFFLINE_PUBLISH_TIMEOUT,
+            )
+        except TimeoutError:
+            logger.warning("Timed out publishing the offline state.")
+
+
+def make_online_sensor(
+    mqtt: asyncio_paho.AsyncioPahoClient, node_id: str, service_name: str
+) -> publish.HassEntity:
+    """Create the binary sensor for the service's online state."""
+    return publish.HassEntity(
+        mqtt=mqtt,
+        component=publish.HASS_COMPONENT_BINARY_SENSOR,
+        node_id=node_id,
+        object_id=common.APPNAME,
+        hass_config={
+            publish.HASS_CONF_DEVICE_CLASS: publish.HASS_DEVICE_CLASS_CONNECTIVITY,
+            publish.HASS_CONF_ENTITY_CATEGORY: publish.HASS_ENTITY_CATEGORY_DIAGNOSTIC,
+            publish.HASS_CONF_DEVICE: {
+                publish.HASS_ATTR_NAME: service_name,
+                publish.HASS_ATTR_IDENTIFIERS: node_id,
+                publish.HASS_ATTR_MANUFACTURER: "Tore Amundsen",
+                publish.HASS_ATTR_MODEL: "Python",
+                publish.HASS_ATTR_SW_VERSION: __version__,
+            },
+        },
+        update_interval=None,
+    )
 
 
 def load_configuration(config_file: str) -> box.Box:
@@ -375,6 +413,11 @@ def load_configuration(config_file: str) -> box.Box:
     config = confuse.Configuration(common.APPNAME, read=False)
     config.set_file(config_file)
     template_config = config.get(CONF_TEMPLATE)
+
+    if template_config.service["id"] is None:
+        template_config.service["id"] = _default_service_id()
+    for ping_config in template_config.probes.ping:
+        _resolve_ping_payload_size(ping_config)
 
     raw_config = yaml.safe_load(config.dump())
     if "logging" in raw_config:
@@ -390,13 +433,59 @@ def load_configuration(config_file: str) -> box.Box:
                 ),
                 template_config.service["log-level"],
             )
-    else:
-        template_config.service.log_level = DEFAULT_LOG_LEVEL
+    elif template_config.service["log-level"] is None:
+        template_config.service["log-level"] = DEFAULT_LOG_LEVEL
 
     boxed_config = box.Box(template_config, frozen_box=True)
     validate_config(boxed_config)
 
     return boxed_config
+
+
+def _default_service_id() -> str:
+    """Use the host name, and warn if it is one a container got from its ID."""
+    hostname = platform.node()
+    if CONTAINER_ID_HOSTNAME.fullmatch(hostname):
+        logger.warning(
+            "service.id is not set, so the host name %s is used. It looks like a "
+            "container ID, which changes when the container is recreated, and "
+            "Home Assistant then sees a new device. Set service.id, or the "
+            "container's hostname.",
+            hostname,
+        )
+    return hostname
+
+
+def _resolve_ping_payload_size(ping_config: dict[str, Any]) -> None:
+    """Use payload-size, falling back to the deprecated payload_size key."""
+    deprecated_size = ping_config.pop("payload_size")
+    if deprecated_size is not None:
+        logger.warning(
+            "ping probe %s: payload_size is deprecated, use payload-size.",
+            ping_config["name"],
+        )
+    if ping_config["payload-size"] is None:
+        ping_config["payload-size"] = (
+            DEFAULT_PROBE_PING_PAYLOAD_SIZE
+            if deprecated_size is None
+            else deprecated_size
+        )
+
+
+def configure_logging(config: box.Box) -> None:
+    """Apply the logging section of the configuration, or the log level."""
+    if config.logging is not None:
+        # Unlike dictConfig's default, keep the loggers the section does not name.
+        logging.config.dictConfig(
+            {"disable_existing_loggers": False, **config.logging.to_dict()}
+        )
+        logger.debug("Logging configuration updated from config file.")
+    else:
+        logger.setLevel(config.service.log_level)
+        logger.debug(
+            "Using default logging configuration with level %s.",
+            logger.level,
+        )
 
 
 def validate_config(config: box.Box) -> None:
@@ -432,35 +521,8 @@ def validate_config(config: box.Box) -> None:
                 )
 
 
-async def shutdown(sig: signal.Signals, loop: AbstractEventLoop):
-    """Cleanup tasks tied to the service's shutdown."""
-
-    if sig != signal.SIGHUP:
-        shutdown_event.set()
-
-    logger.info(
-        "Received %s signal from parent process %s. %s.",
-        sig.name,
-        os.getppid(),
-        "Restarting" if sig == signal.SIGHUP else "Shutting down",
-    )
-
-    tasks = [
-        t
-        for t in asyncio.all_tasks(loop=loop)
-        if t is not asyncio.current_task(loop=loop)
-    ]
-
-    if tasks:
-        logger.info("Cancelling %d outstanding tasks", len(tasks))
-        for task in tasks:
-            task.cancel()
-
-        logger.debug("All tasks cancelled.")
-
-
-async def main() -> None:
-    """Start probe service."""
+async def main() -> int:
+    """Start probe service, and return the exit code."""
     parser = argparse.ArgumentParser(description="Home Assistant Net probe service.")
     parser.add_argument(
         "config",
@@ -471,43 +533,53 @@ async def main() -> None:
     args = parser.parse_args()
 
     loop = asyncio.get_running_loop()
-    for sig in signal.SIGHUP, signal.SIGTERM, signal.SIGINT:
-        loop.add_signal_handler(
-            sig,
-            lambda s=sig: loop.create_task(shutdown(s, loop)),  # type: ignore
+    running: list[ProbeService] = []
+
+    def on_signal(sig: signal.Signals) -> None:
+        logger.info(
+            "Received %s signal from parent process %s. %s.",
+            sig.name,
+            os.getppid(),
+            "Restarting" if sig == signal.SIGHUP else "Shutting down",
         )
+        if sig != signal.SIGHUP:
+            shutdown_event.set()
+        for service in running:
+            service.stop()
+
+    for sig in signal.SIGHUP, signal.SIGTERM, signal.SIGINT:
+        loop.add_signal_handler(sig, on_signal, sig)
 
     while shutdown_event.is_set() is False:
         try:
             config = load_configuration(args.config)
         except confuse.ConfigError as err:
             logger.error("Configuration error: %s", err)
-            shutdown_event.set()
+            return EXIT_CONFIGURATION_ERROR
         else:
             try:
-                # Try to load logging configuration from config file if config exists
-                if config.logging is not None:
-                    logging.config.dictConfig(config.logging)
-                    logger.debug("Logging configuration updated from config file.")
-                else:
-                    logger.setLevel(config.service.log_level)
-                    logger.debug(
-                        "Using default logging configuration with level %s.",
-                        logger.level,
-                    )
-
+                configure_logging(config)
             except (ValueError, TypeError, AttributeError, ImportError) as err:
                 logger.error("Logging configuration error: %s", err)
-                shutdown_event.set()
+                return EXIT_CONFIGURATION_ERROR
             else:
+                if not config.probes.dns and not config.probes.ping:
+                    logger.error("No probes configured. Exit.")
+                    return EXIT_CONFIGURATION_ERROR
+
                 logger.info("Starting probe service...")
 
                 service = ProbeService(loop, config)
-                await service.run()
+                running.append(service)
+                try:
+                    await service.run()
+                finally:
+                    running.remove(service)
 
                 logger.info("Successfully stopped.")
+    return 0
 
 
 def run() -> None:
     """Run probe service until it is stopped."""
-    asyncio.run(main())
+    sys.exit(asyncio.run(main()))

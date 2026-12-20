@@ -25,7 +25,8 @@ HASS_STATE_CLASS_MEASUREMENT: Final = "measurement"
 HASS_STATE_CLASS_TOTAL_INCREASING: Final = "total_increasing"
 HASS_STATE_CONNECTED: Final = "ON"
 HASS_STATE_DISCONNECTED: Final = "OFF"
-HASS_STATE_UNAVAILABLE: Final = "unavailable"
+# Home Assistant shows a sensor as unknown when its state payload is "None".
+HASS_STATE_UNKNOWN: Final = "None"
 HASS_UNIT_DATA_BYTES: Final = "B"
 HASS_UNIT_PERCENTAGE: Final = "%"
 HASS_UNIT_TIME_MILLISECONDS: Final = "ms"
@@ -111,9 +112,16 @@ class HassEntity:
             self.config_topic,
             config_str,
         )
-        await self._mqtt.asyncio_publish(
-            self.config_topic, json.dumps(self._hass_config), retain=True
-        )
+        try:
+            await self._mqtt.asyncio_publish(self.config_topic, config_str, retain=True)
+        except Exception as ex:
+            # Configurations are published again after the next reconnect.
+            logger.warning(
+                "Error publishing %s config to topic %s: %s",
+                self._component,
+                self.config_topic,
+                ex,
+            )
 
     async def send_state(self, value: Any, qos: int = 0, retain: bool = False) -> None:
         """Send state to MQTT topic."""
@@ -273,7 +281,7 @@ class ProbePublisher:
 
         def to_hass_numeric(value: float | None) -> float | str:
             if value is None:
-                return HASS_STATE_UNAVAILABLE
+                return HASS_STATE_UNKNOWN
             return round(value, precision) if precision > 0 else round(value)
 
         pub_tasks = []
@@ -317,7 +325,7 @@ class ProbePublisher:
 
             pub_tasks.append(
                 self._sensors[SensorCode.JITTER_GRADE].send_state(
-                    HASS_STATE_UNAVAILABLE
+                    HASS_STATE_UNKNOWN
                     if jitter is None or average is None
                     else to_hass_numeric(100 * jitter / average)
                 )
@@ -382,7 +390,7 @@ class CompositeAllConnectedPublisher:
     async def send_state(self) -> None:
         """Send measurement to MQTT topic."""
         states = [p.state.current for p in self.probes]
-        all_is_down = all(state is None for state in states)
+        all_is_down = all(state is None or state.rtt is None for state in states)
         state = HASS_STATE_DISCONNECTED if all_is_down else HASS_STATE_CONNECTED
         await self._sensor.send_state(state)
 
@@ -411,8 +419,8 @@ def create_composite_publisher(
                 "%s probe '%s' used by %s not found.",
                 target_config.type,
                 target_config.name,
-                publisher_config,
+                publisher_config.name,
             )
     if probes:
         return CompositeAllConnectedPublisher(publisher_config, probes, mqtt, node_id)
-    raise ValueError("Probes % not found")
+    raise ValueError(f"No probes found for compound probe {publisher_config.name}.")

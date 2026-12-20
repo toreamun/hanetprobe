@@ -131,13 +131,13 @@ logging:
     handlers: [console,file]
     propagate: no
   loggers:
-    ping_probe:
+    hanetprobe.ping_probe:
       level: WARNING
       propagate: yes
-    dns_probe:
+    hanetprobe.dns_probe:
       level: WARNING
       propagate: yes
-    publish:
+    hanetprobe.publish:
       level: INFO
       propagate: yes
 
