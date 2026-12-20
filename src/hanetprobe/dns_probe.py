@@ -65,7 +65,7 @@ class DnsProbe(common.ProbeBase):
             logger.info(
                 "dns-probe %s: timed out after %.1f sec.",
                 self.name,
-                self.probe_config.interval,
+                self.probe_config.timeout,
             )
             return common.ProbeResult(None, bytes_to_send, 0)
 

@@ -1,0 +1,52 @@
+"""What the probes log when a measurement is lost."""
+
+import logging
+from types import SimpleNamespace
+from typing import Any
+
+import box
+import dns.exception
+import pytest
+
+from hanetprobe import dns_probe, ping_probe
+
+CONFIG = {
+    "name": "target",
+    "target_adr": "192.0.2.1",
+    "interval": 5.0,
+    "timeout": 0.5,
+    "history_len": 10,
+    "query_names": ["example.com"],
+    "payload_size": 56,
+    "privileged": False,
+}
+
+
+async def test_dns_timeout_logs_the_timeout(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def time_out(*_args: Any, **_kwargs: Any) -> None:
+        raise dns.exception.Timeout
+
+    monkeypatch.setattr(dns_probe.dns.asyncquery, "udp", time_out)
+    probe = dns_probe.DnsProbe(box.Box(CONFIG))
+
+    caplog.set_level(logging.INFO)
+    await probe.probe()
+
+    assert "timed out after 0.5 sec" in caplog.text
+
+
+async def test_ping_timeout_logs_the_timeout(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def lost(*_args: Any, **_kwargs: Any) -> SimpleNamespace:
+        return SimpleNamespace(packet_loss=1.0, rtts=[], address="192.0.2.1")
+
+    monkeypatch.setattr(ping_probe.icmplib, "async_ping", lost)
+    probe = ping_probe.PingProbe(box.Box(CONFIG))
+
+    caplog.set_level(logging.INFO)
+    await probe.probe()
+
+    assert "timed out after 0.5 sec" in caplog.text

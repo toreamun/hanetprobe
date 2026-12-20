@@ -41,7 +41,7 @@ class PingProbe(common.ProbeBase):
                 "ping-probe %s: %s ping timed out after %.1f sec.",
                 self.name,
                 ping_result.address,
-                self.probe_config.interval,
+                self.probe_config.timeout,
             )
             return common.ProbeResult(None, packet_size, 0)
 
