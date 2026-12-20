@@ -3,7 +3,7 @@
 Home Assistant identifies an entity by its unique_id, and the topics carry the
 same names: a change gives users new entities and loses their history,
 automations and custom names. tests/golden/discovery.json holds the messages as
-published by hanetprobe 0.9.3; change it only together with a migration.
+published by hanetprobe 0.9.3, the last version before this test; change it only together with a migration.
 """
 
 import json
@@ -56,8 +56,9 @@ async def published_discovery() -> dict[str, Any]:
         box.Box(name="Internet"), [ping, dns], mqtt.client, node_id
     ).send_configuration()
 
-    messages = {}
+    messages: dict[str, Any] = {}
     for message in mqtt.published:
+        assert message.topic not in messages, f"published twice: {message.topic}"
         payload = json.loads(message.payload)
         if "sw_version" in payload.get("device", {}):
             payload["device"]["sw_version"] = "<version>"
@@ -70,7 +71,13 @@ async def published_discovery() -> dict[str, Any]:
 
 
 async def test_discovery_messages_are_unchanged() -> None:
-    assert await published_discovery() == json.loads(GOLDEN.read_text())
+    # Compared as canonical JSON, so that 3 and 3.0 or true and 1 differ too.
+    def canonical(messages: dict[str, Any]) -> str:
+        return json.dumps(messages, indent=1, sort_keys=True)
+
+    assert canonical(await published_discovery()) == canonical(
+        json.loads(GOLDEN.read_text())
+    )
 
 
 @pytest.mark.parametrize(

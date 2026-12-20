@@ -251,3 +251,17 @@ def test_reconnects_after_connection_loss(
     finally:
         service.kill()
         proxy.close()
+
+
+def test_sighup_with_invalid_configuration_exits_with_error(
+    start_service: Callable[[], Service], subscriber: Subscriber, tmp_path: Path
+) -> None:
+    service = start_service()
+    assert subscriber.wait_for(ONLINE_STATE, "ON", timeout=10), service.output
+
+    (tmp_path / "probe.yaml").write_text("probes:\n  dns: []\n")
+    service.send_signal(signal.SIGHUP)
+
+    assert service.wait() == 1, service.output
+    assert "Configuration error" in service.output
+    assert subscriber.wait_for(ONLINE_STATE, "OFF", timeout=3), service.output

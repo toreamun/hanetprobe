@@ -162,7 +162,8 @@ class CuttableProxy:
         self.port: int = self._server.getsockname()[1]
         self._lock = threading.Lock()
         self._sockets: list[socket.socket] = []
-        threading.Thread(target=self._accept, daemon=True).start()
+        self._acceptor = threading.Thread(target=self._accept, daemon=True)
+        self._acceptor.start()
 
     def _accept(self) -> None:
         while True:
@@ -170,7 +171,11 @@ class CuttableProxy:
                 client, _ = self._server.accept()
             except OSError:
                 return
-            broker = socket.create_connection((MQTT_HOST, MQTT_PORT))
+            try:
+                broker = socket.create_connection((MQTT_HOST, MQTT_PORT))
+            except OSError:
+                client.close()
+                continue
             with self._lock:
                 self._sockets += [client, broker]
             for source, target in ((client, broker), (broker, client)):
@@ -198,5 +203,9 @@ class CuttableProxy:
             sock.close()
 
     def close(self) -> None:
+        # Closing alone does not wake a thread blocked in accept().
+        with contextlib.suppress(OSError):
+            self._server.shutdown(socket.SHUT_RDWR)
         self._server.close()
+        self._acceptor.join(timeout=2)
         self.cut()
