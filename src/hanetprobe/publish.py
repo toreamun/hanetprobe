@@ -412,8 +412,8 @@ def create_composite_publisher(
                 "%s probe '%s' used by %s not found.",
                 target_config.type,
                 target_config.name,
-                publisher_config,
+                publisher_config.name,
             )
     if probes:
         return CompositeAllConnectedPublisher(publisher_config, probes, mqtt, node_id)
-    raise ValueError("Probes % not found")
+    raise ValueError(f"No probes found for compound probe {publisher_config.name}.")

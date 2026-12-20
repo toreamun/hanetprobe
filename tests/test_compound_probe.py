@@ -34,3 +34,12 @@ async def test_disconnected_when_latest_measurement_of_all_probes_lost(
     await compound.send_state()
 
     assert mqtt.last_payload("/state") == expected
+
+
+def test_compound_probe_without_its_probes_names_itself() -> None:
+    config = box.Box(name="internet", probes=[{"type": "dns", "name": "missing"}])
+
+    with pytest.raises(ValueError, match="internet"):
+        publish.create_composite_publisher(
+            config, [ScriptedProbe("a", [])], "node", FakeMqtt().client
+        )
