@@ -17,8 +17,8 @@ from typing import Awaitable, Callable, Final, Sequence
 import asyncio_paho
 import box
 import confuse  # type: ignore
-import paho.mqtt.client as paho  # type: ignore
 import yaml
+from paho.mqtt.reasoncodes import ReasonCode
 
 import common
 import dns_probe
@@ -200,11 +200,8 @@ class ProbeService:  # pylint: disable=too-few-public-methods
         except CancelledError:
             logger.debug("Probe query loop '%s' cancelled.", probe.name)
 
-    async def _on_mqtt_connect(
-        self,
-        result_code: int,
-    ):
-        if result_code == paho.MQTT_ERR_SUCCESS:
+    async def _on_mqtt_connect(self, reason_code: ReasonCode) -> None:
+        if not reason_code.is_failure:
             logger.info(
                 "Connected to MQTT server %s on port %d",
                 self._config.mqtt.host,
@@ -213,11 +210,10 @@ class ProbeService:  # pylint: disable=too-few-public-methods
             await self._republish_after_reconnect()
         else:
             logger.warning(
-                "Error connecting to MQTT server %s on port %d: %d - %s",
+                "Error connecting to MQTT server %s on port %d: %s",
                 self._config.mqtt.host,
                 self._config.mqtt.port,
-                result_code,
-                str(asyncio_paho.AsyncioMqttConnectError(result_code)),
+                reason_code,
             )
 
     async def _republish_after_reconnect(self) -> None:
@@ -234,18 +230,17 @@ class ProbeService:  # pylint: disable=too-few-public-methods
         )
         logger.info("Online state and configurations republished after reconnect.")
 
-    def _on_mqtt_disconnect(self, result_code: int):
-        if result_code == paho.MQTT_ERR_SUCCESS:
+    def _on_mqtt_disconnect(self, reason_code: ReasonCode) -> None:
+        if not reason_code.is_failure:
             logger.info(
                 "Disconnected from MQTT server %s",
                 self._config.mqtt.host,
             )
         else:
             logger.warning(
-                "Unexpected disconnected from MQTT server %s: %d - %s",
+                "Unexpected disconnected from MQTT server %s: %s",
                 self._config.mqtt.host,
-                result_code,
-                str(asyncio_paho.AsyncioMqttConnectError(result_code)),
+                reason_code,
             )
 
     def _configure_mqtt(self, will_topic) -> None:
@@ -295,11 +290,17 @@ class ProbeService:  # pylint: disable=too-few-public-methods
 
                 # Paho mqtt will reconnect automatic when first connected
                 # add callbacks after initial connect
+                # Paho's callback API version 2: the client, userdata, flags,
+                # reason code and properties.
                 self._mqtt.on_disconnect = (
-                    lambda _, __, result_code: self._on_mqtt_disconnect(result_code)
+                    lambda _client, _userdata, _flags, reason_code, _properties: (
+                        self._on_mqtt_disconnect(reason_code)
+                    )
                 )
                 self._mqtt.asyncio_listeners.add_on_connect(
-                    lambda *args: self._on_mqtt_connect(args[3])
+                    lambda _client, _userdata, _flags, reason_code, _properties: (
+                        self._on_mqtt_connect(reason_code)
+                    )
                 )
 
                 break
