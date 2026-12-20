@@ -136,7 +136,10 @@ async def stopped(run: asyncio.Task[None]) -> None:
     """
     done, _ = await asyncio.wait({run}, timeout=STOP_TIMEOUT)
     assert done, "the service did not stop"
-    assert run.cancelling() == 0
+    if run.exception() is None:
+        # Not after an error: before Python 3.13, a TaskGroup whose task fails
+        # after its body has ended leaves a cancellation on the parent task.
+        assert run.cancelling() == 0
     run.result()
 
 
