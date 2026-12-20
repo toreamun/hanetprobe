@@ -13,7 +13,7 @@ import signal
 from asyncio.events import AbstractEventLoop
 from asyncio.exceptions import CancelledError
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Final
+from typing import Any, Final
 
 import asyncio_paho
 import box
@@ -85,7 +85,8 @@ CONF_TEMPLATE: Final = {
                 "interval": confuse.Optional(float, DEFAULT_PROBE_INTERVAL),
                 "timeout": confuse.Optional(float, DEFAULT_PROBE_TIMEOUT),
                 "history-len": confuse.Optional(int, DEFAULT_SENSOR_HISTORY_LEN),
-                "payload_size": confuse.Optional(int, DEFAULT_PROBE_PING_PAYLOAD_SIZE),
+                "payload-size": confuse.Optional(int, None),
+                "payload_size": confuse.Optional(int, None),  # deprecated
                 "publish-precision": confuse.Optional(
                     int, DEFAULT_PROBE_PUBLISH_PRECISION
                 ),
@@ -376,6 +377,9 @@ def load_configuration(config_file: str) -> box.Box:
     config.set_file(config_file)
     template_config = config.get(CONF_TEMPLATE)
 
+    for ping_config in template_config.probes.ping:
+        _resolve_ping_payload_size(ping_config)
+
     raw_config = yaml.safe_load(config.dump())
     if "logging" in raw_config:
         template_config["logging"] = raw_config["logging"]
@@ -397,6 +401,22 @@ def load_configuration(config_file: str) -> box.Box:
     validate_config(boxed_config)
 
     return boxed_config
+
+
+def _resolve_ping_payload_size(ping_config: dict[str, Any]) -> None:
+    """Use payload-size, falling back to the deprecated payload_size key."""
+    deprecated_size = ping_config.pop("payload_size")
+    if deprecated_size is not None:
+        logger.warning(
+            "ping probe %s: payload_size is deprecated, use payload-size.",
+            ping_config["name"],
+        )
+    if ping_config["payload-size"] is None:
+        ping_config["payload-size"] = (
+            DEFAULT_PROBE_PING_PAYLOAD_SIZE
+            if deprecated_size is None
+            else deprecated_size
+        )
 
 
 def validate_config(config: box.Box) -> None:

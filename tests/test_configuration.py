@@ -78,3 +78,35 @@ def test_log_level(tmp_path: Path, service: str, expected: str) -> None:
     )
 
     assert config.service.log_level == expected
+
+
+PING_CONFIG = """
+mqtt:
+  host: 127.0.0.1
+probes:
+  ping:
+    - name: router
+      target-adr: 192.0.2.1
+"""
+
+
+@pytest.mark.parametrize(
+    ("setting", "expected", "deprecated"),
+    [
+        ("", 56, False),
+        ("      payload-size: 100\n", 100, False),
+        ("      payload_size: 120\n", 120, True),
+        ("      payload-size: 100\n      payload_size: 120\n", 100, True),
+    ],
+)
+def test_ping_payload_size(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    setting: str,
+    expected: int,
+    deprecated: bool,
+) -> None:
+    config = probe_app.load_configuration(write_config(tmp_path, PING_CONFIG + setting))
+
+    assert config.probes.ping[0].payload_size == expected
+    assert ("payload_size is deprecated" in caplog.text) == deprecated
