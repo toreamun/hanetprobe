@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import queue
 import signal
 import socket
@@ -15,6 +16,8 @@ from pathlib import Path
 
 import paho.mqtt.client as mqtt
 import pytest
+
+from hanetprobe import probe_app, publish
 
 MQTT_HOST = "127.0.0.1"
 MQTT_PORT = 18840
@@ -272,3 +275,21 @@ def test_exits_when_no_probes_are_configured(
 
     assert service.wait(timeout=10) == 0, service.output
     assert "No probes configured" in service.output
+
+
+async def test_unexpected_error_still_publishes_offline_state(
+    tmp_path: Path, service_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def fail(*_args: object) -> None:
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr(publish.ProbePublisher, "send_state", fail)
+    config = probe_app.load_configuration(
+        str(write_config(tmp_path, service_id, MQTT_PORT, DNS_PROBE))
+    )
+    service = probe_app.ProbeService(asyncio.get_running_loop(), config)
+
+    with pytest.RaisesGroup(RuntimeError, allow_unwrapped=True, flatten_subgroups=True):
+        await asyncio.wait_for(service.run(), timeout=10)
+
+    assert retained_state(service_id) == "OFF"

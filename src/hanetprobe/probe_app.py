@@ -164,8 +164,6 @@ class ProbeService:
             self._run_task.cancel()
 
     async def _run_probes(self):
-        tasks = []
-
         publisher_lookup = {}
         for pub in self._compound_publisher:
             self._config_senders.append(pub.send_configuration)
@@ -181,19 +179,15 @@ class ProbeService:
             publishers = publisher_lookup.get(probe, [])
             await asyncio.gather(*(publisher.send_state() for publisher in publishers))
 
-        # start probes
-        for probe in self._probes:
-            tasks.append(
-                asyncio.create_task(self._run_probe(probe, on_update_published))
+        # A task group cancels the other probes if one fails.
+        async with asyncio.TaskGroup() as probes:
+            for probe in self._probes:
+                probes.create_task(self._run_probe(probe, on_update_published))
+            logger.info(
+                "%d probe(s) started: %s",
+                len(self._probes),
+                [p.name for p in self._probes],
             )
-
-        logger.info(
-            "%d probe(s) started: %s",
-            len(self._probes),
-            [p.name for p in self._probes],
-        )
-
-        await asyncio.gather(*tasks)
 
     async def _run_probe(
         self,
@@ -361,19 +355,22 @@ class ProbeService:
                 await self._connect_mqtt()
                 await service_online_sensor.send_configuration()
                 logger.info("Sensor configurations published to MQTT.")
-                await asyncio.gather(
-                    self._run_probes(),
-                    service_online_sensor.send_state(
-                        publish.HASS_STATE_CONNECTED, qos=1, retain=True
-                    ),
-                )
+                async with asyncio.TaskGroup() as tasks:
+                    tasks.create_task(self._run_probes())
+                    tasks.create_task(
+                        service_online_sensor.send_state(
+                            publish.HASS_STATE_CONNECTED, qos=1, retain=True
+                        )
+                    )
             except CancelledError:
                 if not self._stop_requested:
                     raise
                 if self._run_task is not None:
                     self._run_task.uncancel()
-
-            await self._publish_offline(service_online_sensor)
+            finally:
+                # Also when the service ends with an error: a clean disconnect
+                # keeps the broker from publishing the last will.
+                await self._publish_offline(service_online_sensor)
         logger.debug("Probe run-task complete")
 
     async def _publish_offline(self, online_sensor: publish.HassEntity) -> None:
