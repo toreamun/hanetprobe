@@ -1,4 +1,4 @@
-"""Ping probe name lookup (docs/adr/0002-failed-name-lookup-is-lost-measurement.md)."""
+"""Ping probe: name lookup (docs/adr/0002-failed-name-lookup-is-lost-measurement.md) and permissions."""
 
 import logging
 import socket
@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import box
+import icmplib  # type: ignore
 import pytest
 
 from hanetprobe import ping_probe
@@ -85,3 +86,24 @@ async def test_address_is_pinged_as_given(pinged: list[str]) -> None:
     await probe.probe()
 
     assert pinged == ["192.0.2.1"]
+
+
+@pytest.mark.parametrize("privileged", [False, True])
+async def test_missing_permission_is_logged_once_and_counted_as_lost(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    privileged: bool,
+) -> None:
+    async def refuse(*_args: Any, **_kwargs: Any) -> None:
+        raise icmplib.SocketPermissionError(privileged)
+
+    monkeypatch.setattr(ping_probe.icmplib, "async_ping", refuse)
+    probe = make_probe("192.0.2.1")
+
+    for _ in range(3):
+        await probe.probe()
+
+    assert probe.state.total_lost_count == 3
+    problems = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert [r.levelno for r in problems] == [logging.ERROR]
+    assert "privileged" in problems[0].getMessage()
