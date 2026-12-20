@@ -65,14 +65,20 @@ class PublishErrorLog:
 
     While the broker is unreachable every sensor of every probe fails to
     publish at every measurement; a warning for each would flood the log.
+    Publishing counts as working again only after a run of publishes without
+    errors, so a broker that is slow now and then does not flood it either.
     """
+
+    RECOVERED_AFTER: Final = 20
 
     def __init__(self) -> None:
         """Initialize PublishErrorLog: publishing is assumed to work."""
         self._failing = False
+        self._successes = 0
 
     def failed(self, what: str, error: object) -> None:
         """Log a failed publish, unless publishing already fails."""
+        self._successes = 0
         if self._failing:
             logger.debug("Error publishing %s: %s", what, error)
             return
@@ -86,7 +92,10 @@ class PublishErrorLog:
 
     def succeeded(self) -> None:
         """Log that publishing works again, if it failed."""
-        if self._failing:
+        if not self._failing:
+            return
+        self._successes += 1
+        if self._successes >= self.RECOVERED_AFTER:
             self._failing = False
             logger.info("Publishing to MQTT works again.")
 

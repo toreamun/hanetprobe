@@ -30,6 +30,7 @@ class FakeMqtt:
     published: list[Published] = field(default_factory=list)
     error: Exception | None = None
     hang: bool = False
+    delay: float = 0
 
     async def asyncio_publish(
         self, topic: str, payload: Any = None, qos: int = 0, retain: bool = False
@@ -39,6 +40,7 @@ class FakeMqtt:
         if self.hang:
             # As a publish waiting for a broker that does not answer.
             await asyncio.Event().wait()
+        await asyncio.sleep(self.delay)
         self.published.append(Published(topic, payload, qos, retain))
 
     @property

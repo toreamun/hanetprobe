@@ -204,3 +204,23 @@ async def test_compound_probe_is_published_after_its_probes_measure(
     assert published[-1].topic == f"{topic}/state"
     assert published[-1].payload == "ON"
     assert len(published) > 3
+
+
+async def test_slow_first_configuration_is_still_published(tmp_path: Path) -> None:
+    service = service_from(tmp_path, CONFIG)
+    mqtt = FakeMqtt(delay=0.3)  # Longer than the probe interval.
+    service._mqtt = mqtt.client
+    probe = ScriptedProbe("router", itertools.repeat(10.0), interval=0.1)
+
+    async def no_compound(_probe: object) -> None:
+        pass
+
+    run = asyncio.create_task(service._run_probe(probe, no_compound))
+    await asyncio.sleep(1)
+    run.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await run
+
+    configs = [m.topic for m in mqtt.published if m.topic.endswith("/config")]
+    assert len(configs) == 8
+    assert probe.state.total_count >= 4

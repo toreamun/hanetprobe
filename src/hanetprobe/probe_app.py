@@ -161,6 +161,7 @@ class ProbeService:
         self._config_senders: list[Callable[[], Awaitable[None]]] = []
         self._run_task: asyncio.Task[None] | None = None
         self._stop_requested = False
+        self._background: set[asyncio.Task[None]] = set()
 
     def stop(self) -> None:
         """Stop the service: publish the offline state and disconnect.
@@ -214,9 +215,12 @@ class ProbeService:
         try:
             publisher = publish.ProbePublisher(probe, self._mqtt, self._node_id)
             self._config_senders.append(publisher.send_configuration)
-            await _publish_within(
-                deadline, publisher.send_configuration(), f"{what} configuration"
-            )
+            # The configuration is not given up at the deadline: without it,
+            # Home Assistant has no entities for the probe until a reconnect.
+            configuring = asyncio.create_task(publisher.send_configuration())
+            self._background.add(configuring)
+            configuring.add_done_callback(self._background.discard)
+            await asyncio.wait({configuring}, timeout=deadline)
 
             while True:
                 await probe.probe()
@@ -413,12 +417,12 @@ class ProbeService:
 async def _publish_within(
     deadline: float, publishing: Awaitable[Any], what: str
 ) -> None:
-    """Publish, or give up and drop what is published when the deadline passes."""
+    """Publish, or stop waiting for it when the deadline passes."""
     try:
         await asyncio.wait_for(publishing, deadline)
     except TimeoutError:
         publish.publish_errors.failed(
-            what, f"not published within {deadline} s, so it was dropped"
+            what, f"not published within {deadline} s, measuring goes on"
         )
 
 
