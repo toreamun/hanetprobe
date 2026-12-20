@@ -201,7 +201,7 @@ def measurement_cycle(probe: common.ProbeBase) -> float:
     A measurement starts each interval, but one that times out may take
     longer than that.
     """
-    return max(probe.probe_config.interval, probe.probe_config.timeout)
+    return float(max(probe.probe_config.interval, probe.probe_config.timeout))
 
 
 class ProbePublisher:

@@ -20,7 +20,7 @@ from typing import Any, Final
 
 import asyncio_paho
 import box
-import confuse  # type: ignore
+import confuse
 import yaml
 from paho.mqtt.reasoncodes import ReasonCode
 
@@ -173,8 +173,10 @@ class ProbeService:
         if self._run_task is not None:
             self._run_task.cancel()
 
-    async def _run_probes(self):
-        publisher_lookup = {}
+    async def _run_probes(self) -> None:
+        publisher_lookup: dict[
+            common.ProbeBase, list[publish.CompositeAllConnectedPublisher]
+        ] = {}
         for pub in self._compound_publisher:
             self._config_senders.append(pub.send_configuration)
 
@@ -273,7 +275,7 @@ class ProbeService:
                 reason_code,
             )
 
-    def _configure_mqtt(self, will_topic) -> None:
+    def _configure_mqtt(self, will_topic: str) -> None:
         self._mqtt.enable_logger(logger)
 
         if self._config.mqtt.username:
@@ -552,7 +554,7 @@ def configure_logging(config: box.Box) -> None:
 def validate_config(config: box.Box) -> None:
     """Validate configuration."""
 
-    def check_duplicate_name(probes, element_type) -> None:
+    def check_duplicate_name(probes: Sequence[box.Box], element_type: str) -> None:
         probe_names = [probe.name for probe in probes]
         duplicates = [
             item

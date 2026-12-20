@@ -52,7 +52,7 @@ class ProbeBase(ABC):
     @property
     def name(self) -> str:
         """Get name of probe."""
-        return self.probe_config.name
+        return str(self.probe_config.name)
 
     @property
     def history(self) -> list[float | None]:
@@ -65,7 +65,7 @@ class ProbeBase(ABC):
     @property
     def history_fill_factor(self) -> float:
         """Get history fill factor."""
-        return 100 * len(self._hist) / self.probe_config.history_len
+        return 100 * len(self._hist) / int(self.probe_config.history_len)
 
     def get_average(self) -> float | None:
         """Calculate history average."""

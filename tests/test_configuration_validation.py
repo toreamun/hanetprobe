@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-import confuse  # type: ignore
+import confuse
 import pytest
 
 from hanetprobe import probe_app

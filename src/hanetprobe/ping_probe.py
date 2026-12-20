@@ -9,7 +9,7 @@ import socket
 import time
 
 import box
-import icmplib  # type: ignore
+import icmplib
 
 from . import common
 
@@ -43,7 +43,7 @@ class PingProbe(common.ProbeBase):
         except ValueError:
             pass
         else:
-            return target
+            return str(target)
         try:
             async with asyncio.timeout(self.probe_config.timeout):
                 infos = await asyncio.get_running_loop().getaddrinfo(

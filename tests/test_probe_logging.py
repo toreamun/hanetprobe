@@ -5,8 +5,10 @@ from types import SimpleNamespace
 from typing import Any
 
 import box
+import dns.asyncquery
 import dns.exception
 import dns.message
+import icmplib
 import pytest
 
 from hanetprobe import dns_probe, ping_probe
@@ -29,7 +31,7 @@ async def test_dns_timeout_logs_the_timeout(
     async def time_out(*_args: Any, **_kwargs: Any) -> None:
         raise dns.exception.Timeout
 
-    monkeypatch.setattr(dns_probe.dns.asyncquery, "udp", time_out)
+    monkeypatch.setattr(dns.asyncquery, "udp", time_out)
     probe = dns_probe.DnsProbe(box.Box(CONFIG))
 
     caplog.set_level(logging.INFO)
@@ -44,7 +46,7 @@ async def test_ping_timeout_logs_the_timeout(
     async def lost(*_args: Any, **_kwargs: Any) -> SimpleNamespace:
         return SimpleNamespace(packet_loss=1.0, rtts=[], address="192.0.2.1")
 
-    monkeypatch.setattr(ping_probe.icmplib, "async_ping", lost)
+    monkeypatch.setattr(icmplib, "async_ping", lost)
     probe = ping_probe.PingProbe(box.Box(CONFIG))
 
     caplog.set_level(logging.INFO)
@@ -61,7 +63,7 @@ async def test_dns_measurement_is_logged_at_debug(
         reply.time = 0.01
         return reply
 
-    monkeypatch.setattr(dns_probe.dns.asyncquery, "udp", answer)
+    monkeypatch.setattr(dns.asyncquery, "udp", answer)
     probe = dns_probe.DnsProbe(box.Box(CONFIG))
 
     caplog.set_level(logging.DEBUG)
@@ -78,7 +80,7 @@ async def test_ping_measurement_is_logged_at_debug(
     async def reply(*_args: Any, **_kwargs: Any) -> SimpleNamespace:
         return SimpleNamespace(packet_loss=0.0, rtts=[3.0], address="192.0.2.1")
 
-    monkeypatch.setattr(ping_probe.icmplib, "async_ping", reply)
+    monkeypatch.setattr(icmplib, "async_ping", reply)
     probe = ping_probe.PingProbe(box.Box(CONFIG))
 
     caplog.set_level(logging.DEBUG)

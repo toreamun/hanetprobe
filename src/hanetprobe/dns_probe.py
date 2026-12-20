@@ -50,7 +50,7 @@ class DnsProbe(common.ProbeBase):
                 ignore_unexpected=True,
             )
 
-            elapsed_ms = answers.time * 1000  # type: ignore
+            elapsed_ms = answers.time * 1000
             bytes_received = len(answers.to_wire())
             logger.debug(
                 "dns-probe %s: received %d bytes after %d ms.",
@@ -69,7 +69,7 @@ class DnsProbe(common.ProbeBase):
             )
             return common.ProbeResult(None, bytes_to_send, 0)
 
-    def _make_query_data(self, qname) -> dns.message.Message:
+    def _make_query_data(self, qname: str) -> dns.message.Message:
         return dns.message.make_query(
             qname,
             dns.rdatatype.A,

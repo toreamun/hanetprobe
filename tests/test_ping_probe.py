@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import box
-import icmplib  # type: ignore
+import icmplib
 import pytest
 
 from hanetprobe import ping_probe
@@ -36,7 +36,7 @@ def pinged(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         addresses.append(address)
         return SimpleNamespace(packet_loss=0.0, rtts=[5.0], address=address)
 
-    monkeypatch.setattr(ping_probe.icmplib, "async_ping", ping)
+    monkeypatch.setattr(icmplib, "async_ping", ping)
     return addresses
 
 
@@ -98,7 +98,7 @@ async def test_missing_permission_is_logged_once_and_counted_as_lost(
     async def refuse(*_args: Any, **_kwargs: Any) -> None:
         raise icmplib.SocketPermissionError(privileged)
 
-    monkeypatch.setattr(ping_probe.icmplib, "async_ping", refuse)
+    monkeypatch.setattr(icmplib, "async_ping", refuse)
     probe = make_probe("192.0.2.1")
 
     for _ in range(3):
@@ -145,7 +145,7 @@ async def test_ping_gets_the_time_left_after_the_lookup(
         timeouts.append(kwargs["timeout"])
         return SimpleNamespace(packet_loss=0.0, rtts=[5.0], address=address)
 
-    monkeypatch.setattr(ping_probe.icmplib, "async_ping", ping)
+    monkeypatch.setattr(icmplib, "async_ping", ping)
     slow_lookup(monkeypatch, 0.2)
     probe = make_probe("router.lan.", timeout=0.5)
 

@@ -1,5 +1,6 @@
 """Configuration loading and access to its values."""
 
+import platform
 from pathlib import Path
 
 import pytest
@@ -129,7 +130,7 @@ def test_warns_when_service_id_is_a_container_id(
     service: str,
     warned: bool,
 ) -> None:
-    monkeypatch.setattr(probe_app.platform, "node", lambda: hostname)
+    monkeypatch.setattr(platform, "node", lambda: hostname)
 
     config = probe_app.load_configuration(
         write_config(tmp_path, f"{service}mqtt:\n  host: 127.0.0.1\n")

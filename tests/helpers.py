@@ -14,6 +14,7 @@ from pathlib import Path
 
 import paho.mqtt.client as mqtt
 import pytest
+from paho.mqtt.enums import CallbackAPIVersion
 
 # The test broker from tests/mosquitto/compose.yaml.
 MQTT_HOST = "127.0.0.1"
@@ -43,7 +44,7 @@ class Subscriber:
 
     def __init__(self, topic: str) -> None:
         self.messages: queue.Queue[tuple[str, str, bool]] = queue.Queue()
-        self._client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+        self._client = mqtt.Client(CallbackAPIVersion.VERSION2)
         self._client.on_connect = lambda c, *_: c.subscribe(topic)
         self._client.on_message = lambda _c, _u, m: self.messages.put(
             (m.topic, m.payload.decode(), m.retain)
