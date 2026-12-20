@@ -390,8 +390,8 @@ def load_configuration(config_file: str) -> box.Box:
                 ),
                 template_config.service["log-level"],
             )
-    else:
-        template_config.service.log_level = DEFAULT_LOG_LEVEL
+    elif template_config.service["log-level"] is None:
+        template_config.service["log-level"] = DEFAULT_LOG_LEVEL
 
     boxed_config = box.Box(template_config, frozen_box=True)
     validate_config(boxed_config)

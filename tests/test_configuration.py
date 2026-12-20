@@ -56,3 +56,25 @@ def test_configuration_is_frozen(config_file: str) -> None:
 
     with pytest.raises(BoxError):
         config.service.id = "other"
+
+
+def write_config(tmp_path: Path, text: str) -> str:
+    path = tmp_path / "probe.yaml"
+    path.write_text(text)
+    return str(path)
+
+
+@pytest.mark.parametrize(
+    ("service", "expected"),
+    [
+        ("service:\n  log-level: DEBUG\n", "DEBUG"),
+        ("service:\n  log-level: WARNING\n", "WARNING"),
+        ("", "INFO"),
+    ],
+)
+def test_log_level(tmp_path: Path, service: str, expected: str) -> None:
+    config = probe_app.load_configuration(
+        write_config(tmp_path, f"{service}mqtt:\n  host: 127.0.0.1\n")
+    )
+
+    assert config.service.log_level == expected
