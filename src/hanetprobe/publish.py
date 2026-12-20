@@ -6,8 +6,9 @@ import asyncio
 import json
 import logging
 import math
+from collections.abc import Sequence
 from enum import Enum
-from typing import Any, Final, Sequence
+from typing import Any, Final
 
 import asyncio_paho
 import box
@@ -69,7 +70,7 @@ def slugify(text: str | None, *, separator: str = "_") -> str:
 class HassEntity:
     """Home Assistant Entity."""
 
-    def __init__(  # pylint: disable=too-many-arguments
+    def __init__(
         self,
         *,
         mqtt: asyncio_paho.AsyncioPahoClient,
@@ -124,7 +125,7 @@ class HassEntity:
         )
         try:
             await self._mqtt.asyncio_publish(str(self.state_topic), value, qos, retain)
-        except Exception as ex:  # pylint: disable=broad-except
+        except Exception as ex:
             logger.warning(
                 "Error publishing %s state to topic %s: %s",
                 self._component,

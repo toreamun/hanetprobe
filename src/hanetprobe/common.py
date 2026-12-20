@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import itertools
 import logging
 import statistics
 import time
@@ -40,7 +41,7 @@ class ProbeBase(ABC):
         self._logger = probe_logger
         self.probe_config = probe_config
         self._time_previous = 0.0
-        self._hist: list[None | float] = []
+        self._hist: list[float | None] = []
         self.state = ProbeState()
 
     @property
@@ -54,7 +55,7 @@ class ProbeBase(ABC):
         return self.probe_config.name
 
     @property
-    def history(self) -> list[None | float]:
+    def history(self) -> list[float | None]:
         """Get history in sequential order (old to new)."""
         if len(self._hist) < self.probe_config.history_len:
             return self._hist[:]
@@ -87,7 +88,7 @@ class ProbeBase(ABC):
             return None
 
         #  find differences between every (i)-th elements and its (i+1)
-        diffs = [abs(j - i) for i, j in zip(history[:-1], history[1:])]
+        diffs = [abs(j - i) for i, j in itertools.pairwise(history)]
         return statistics.fmean(diffs)
 
     async def probe(self) -> None:
@@ -110,7 +111,7 @@ class ProbeBase(ABC):
                 "%s-probe %s: probe cancelled.", self.probe_type, self.name
             )
             raise
-        except Exception as ex:  # pylint: disable=broad-except
+        except Exception as ex:
             self._logger.warning(
                 "%s-probe %s: Error executing probe action: %s",
                 self.probe_type,
