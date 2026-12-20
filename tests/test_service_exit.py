@@ -40,3 +40,17 @@ def test_sigterm_while_broker_is_unreachable(tmp_path: Path) -> None:
         assert service.wait() == 0, service.output
     finally:
         service.kill()
+
+
+def test_exits_with_error_on_logging_configuration_error(tmp_path: Path) -> None:
+    config = write_service_config(tmp_path, "badlogging")
+    config.write_text(
+        config.read_text()
+        + "logging:\n  version: 1\n  root:\n    handlers: [missing]\n"
+    )
+    service = Service(config)
+    try:
+        assert service.wait(timeout=10) == 1, service.output
+        assert "Logging configuration error" in service.output
+    finally:
+        service.kill()

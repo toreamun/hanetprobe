@@ -59,3 +59,22 @@ def test_logging_section_can_still_disable_existing_loggers(tmp_path: Path) -> N
     probe_app.configure_logging(probe_app.load_configuration(str(path)))
 
     assert all(logging.getLogger(n).disabled for n in PACKAGE_LOGGERS)
+
+
+def test_log_level_is_set_on_the_root_logger(tmp_path: Path) -> None:
+    path = tmp_path / "probe.yaml"
+    # Not WARNING, which is the root logger's level to begin with.
+    path.write_text("service:\n  log-level: DEBUG\nmqtt:\n  host: 127.0.0.1\n")
+
+    probe_app.configure_logging(probe_app.load_configuration(str(path)))
+
+    assert logging.getLogger().level == logging.DEBUG
+
+
+def test_logging_section_is_applied(tmp_path: Path) -> None:
+    path = tmp_path / "probe.yaml"
+    path.write_text(CONFIG.replace("level: INFO", "level: ERROR"))
+
+    probe_app.configure_logging(probe_app.load_configuration(str(path)))
+
+    assert logging.getLogger().level == logging.ERROR

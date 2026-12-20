@@ -5,6 +5,9 @@ import contextlib
 import itertools
 from pathlib import Path
 
+import box
+import pytest
+
 from hanetprobe import probe_app, publish
 
 from .conftest import FakeMqtt, ScriptedProbe
@@ -123,3 +126,81 @@ async def test_probe_keeps_measuring_while_publishing_hangs(tmp_path: Path) -> N
 
     # A publish may take up to the interval before it is dropped.
     assert probe.state.total_count >= 4
+
+
+def service_from(tmp_path: Path, text: str) -> probe_app.ProbeService:
+    path = tmp_path / "probe.yaml"
+    path.write_text(text)
+    return probe_app.ProbeService(
+        asyncio.get_running_loop(), probe_app.load_configuration(str(path))
+    )
+
+
+async def test_mqtt_client_settings(tmp_path: Path) -> None:
+    service = service_from(
+        tmp_path,
+        "service:\n  id: nas\n"
+        "mqtt:\n  host: 127.0.0.1\n  transport: websockets\n"
+        "  username: probe\n  password: secret\n" + CONFIG.split("\n", 2)[2],
+    )
+    service._configure_mqtt("homeassistant/binary_sensor/x/state")
+
+    mqtt = service._mqtt
+    assert mqtt.transport == "websockets"
+    assert (mqtt.username, mqtt.password) == ("probe", "secret")
+    assert mqtt._client_id == b"ha-net-probe_nas"
+    assert mqtt.will_topic == "homeassistant/binary_sensor/x/state"
+    assert mqtt.will_payload == b"OFF"
+
+
+async def test_stop_before_run_does_not_connect(tmp_path: Path) -> None:
+    service = service_from(tmp_path, CONFIG)
+
+    service.stop()
+    await asyncio.wait_for(service.run(), timeout=1)
+
+    assert not service._mqtt.is_connected()
+
+
+async def test_cancellation_without_stop_is_not_swallowed(tmp_path: Path) -> None:
+    service = service_from(tmp_path, CONFIG)
+
+    async def connect_forever() -> None:
+        await asyncio.Event().wait()
+
+    service._connect_mqtt = connect_forever  # type: ignore[method-assign]
+    run = asyncio.create_task(service.run())
+    await asyncio.sleep(0.05)
+    run.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await run
+
+
+async def test_compound_probe_is_published_after_its_probes_measure(
+    tmp_path: Path,
+) -> None:
+    service = service_from(tmp_path, CONFIG)
+    mqtt = FakeMqtt()
+    service._mqtt = mqtt.client
+    lost = ScriptedProbe("lost", itertools.repeat(None), interval=0.05)
+    answering = ScriptedProbe("answering", itertools.repeat(10.0), interval=0.05)
+    service._probes = [lost, answering]
+    service._compound_publisher = [
+        publish.CompositeAllConnectedPublisher(
+            box.Box(name="internet"), [lost, answering], mqtt.client, "node"
+        )
+    ]
+
+    run = asyncio.create_task(service._run_probes())
+    await asyncio.sleep(0.3)
+    run.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await run
+
+    topic = "homeassistant/binary_sensor/node/all_connected_internet"
+    published = [m for m in mqtt.published if m.topic.startswith(topic)]
+    assert published[0].topic == f"{topic}/config"
+    assert published[-1].topic == f"{topic}/state"
+    assert published[-1].payload == "ON"
+    assert len(published) > 3

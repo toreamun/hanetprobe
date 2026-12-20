@@ -149,3 +149,42 @@ def test_known_keys_give_no_warning(
     )
 
     assert "Unknown configuration key" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "probes:\n  dns:\n" + dns_probe() + dns_probe(),
+        "probes:\n  ping:\n" + ping_probe() + ping_probe(),
+    ],
+)
+def test_duplicate_probe_names(tmp_path: Path, text: str) -> None:
+    with pytest.raises(confuse.ConfigError, match="Duplicate"):
+        load(tmp_path, text)
+
+
+@pytest.mark.parametrize("probe_type", ["dns", "ping"])
+def test_compound_probe_with_unknown_probe(tmp_path: Path, probe_type: str) -> None:
+    # The dns probe is named resolver, the ping probe router.
+    with pytest.raises(confuse.ConfigError, match="not found"):
+        load(
+            tmp_path,
+            "probes:\n  dns:\n"
+            + dns_probe()
+            + "  ping:\n"
+            + ping_probe()
+            + "compound:\n  all-down:\n    - name: internet\n      probes:\n"
+            + f"        - type: {probe_type}\n          name: other\n",
+        )
+
+
+def test_compound_probe_finds_probes_by_type_and_name(tmp_path: Path) -> None:
+    # A ping probe named resolver does not exist, only a dns probe.
+    with pytest.raises(confuse.ConfigError, match="ping probe resolver"):
+        load(
+            tmp_path,
+            "probes:\n  dns:\n"
+            + dns_probe()
+            + "compound:\n  all-down:\n    - name: internet\n      probes:\n"
+            + "        - type: ping\n          name: resolver\n",
+        )
