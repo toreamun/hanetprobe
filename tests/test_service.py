@@ -220,3 +220,15 @@ async def test_stop_during_offline_publish_after_an_error(
         await stopped(run)
 
     assert retained_state(service_id) == "OFF"
+
+
+def test_killed_service_leaves_offline_state_by_last_will(
+    start_service: Callable[[], Service], subscriber: Subscriber, service_id: str
+) -> None:
+    service = start_service()
+    assert subscriber.wait_for(ONLINE_STATE, "ON", timeout=10), service.output
+
+    service.kill()
+
+    assert subscriber.wait_for(ONLINE_STATE, "OFF", timeout=5)
+    assert retained_state(service_id) == "OFF"
