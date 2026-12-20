@@ -31,3 +31,17 @@ async def test_numeric_sensors_with_values() -> None:
     assert mqtt.last_payload("_average_rtt/state") == 11.6
     assert mqtt.last_payload("_average_loss/state") == 0
     assert mqtt.last_payload("_jitter/state") == 4
+
+
+async def test_lost_measurement_makes_rtt_unknown() -> None:
+    mqtt = await publish_after([10.0, None])
+
+    assert mqtt.last_payload("_router_rtt/state") == "None"
+    assert mqtt.last_payload("_connectivity/state") == "OFF"
+
+
+async def test_jitter_grade_of_zero_average_is_unknown() -> None:
+    mqtt = await publish_after([0.0] * 5)
+
+    assert mqtt.last_payload("_average_rtt/state") == 0
+    assert mqtt.last_payload("_jitter_grade/state") == "None"

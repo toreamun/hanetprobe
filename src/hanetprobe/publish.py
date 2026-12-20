@@ -326,24 +326,16 @@ class ProbePublisher:
 
         pub_tasks = []
 
-        if (
-            self._probe.state.current is not None
-            and self._probe.state.current.rtt is not None
-        ):
-            pub_tasks.append(
-                self._sensors[SensorCode.RTT].send_state(
-                    to_hass_numeric(self._probe.state.current.rtt)
-                )
+        current = self._probe.state.current
+        rtt = None if current is None else current.rtt
+        # A lost measurement has no round-trip time: unknown, rather than the
+        # previous one until the sensor expires and becomes unavailable.
+        pub_tasks.append(self._sensors[SensorCode.RTT].send_state(to_hass_numeric(rtt)))
+        pub_tasks.append(
+            self._sensors[SensorCode.CONNECTIVITY].send_state(
+                HASS_STATE_DISCONNECTED if rtt is None else HASS_STATE_CONNECTED
             )
-            pub_tasks.append(
-                self._sensors[SensorCode.CONNECTIVITY].send_state(HASS_STATE_CONNECTED)
-            )
-        else:
-            pub_tasks.append(
-                self._sensors[SensorCode.CONNECTIVITY].send_state(
-                    HASS_STATE_DISCONNECTED
-                )
-            )
+        )
 
         if self._probe.history_fill_factor >= REQUIRED_AVERAGE_HISTORY_PERCENT:
             average = self._probe.get_average()
@@ -365,8 +357,9 @@ class ProbePublisher:
 
             pub_tasks.append(
                 self._sensors[SensorCode.JITTER_GRADE].send_state(
+                    # Undefined when every round-trip time was 0.
                     HASS_STATE_UNKNOWN
-                    if jitter is None or average is None
+                    if jitter is None or not average
                     else to_hass_numeric(100 * jitter / average)
                 )
             )
