@@ -310,13 +310,12 @@ class ProbeService:
                     await asyncio.sleep(sleep_time)
 
                 # A broker that accepts the connection may still never answer.
-                await asyncio.wait_for(
-                    self._mqtt.asyncio_connect(
+                answer = asyncio.timeout(MQTT_ANSWER_TIMEOUT)
+                async with answer:
+                    await self._mqtt.asyncio_connect(
                         self._config.mqtt.host,
                         port=self._config.mqtt.port,
-                    ),
-                    MQTT_ANSWER_TIMEOUT,
-                )
+                    )
 
                 logger.info(
                     "Connected to MQTT server %s on port %d",
@@ -343,14 +342,10 @@ class ProbeService:
 
             except CancelledError as ex:
                 raise ex
-            except TimeoutError:
-                logger.warning(
-                    "MQTT host %s did not answer within %s sec.",
-                    self._config.mqtt.host,
-                    MQTT_ANSWER_TIMEOUT,
-                )
-                sleep_on_error += 2
             except Exception as ex:
+                if isinstance(ex, TimeoutError) and answer.expired():
+                    # Not the socket's own timeout, which is a TimeoutError too.
+                    ex = TimeoutError(f"no answer within {MQTT_ANSWER_TIMEOUT} sec")
                 logger.warning(
                     "Unable to connect to mqtt host %s: %s",
                     self._config.mqtt.host,
