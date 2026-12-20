@@ -260,8 +260,19 @@ def test_exits_when_no_probes_are_configured(
 ) -> None:
     service = start_service(probes="")
 
-    assert service.wait(timeout=10) == 0, service.output
+    assert service.wait(timeout=10) == 1, service.output
     assert "No probes configured" in service.output
+
+
+def test_exits_with_error_on_configuration_error(tmp_path: Path) -> None:
+    config = tmp_path / "probe.yaml"
+    config.write_text("probes:\n  dns: []\n")  # mqtt.host is required
+    service = Service(config)
+    try:
+        assert service.wait(timeout=10) == 1, service.output
+        assert "Configuration error" in service.output
+    finally:
+        service.kill()
 
 
 async def test_unexpected_error_still_publishes_offline_state(

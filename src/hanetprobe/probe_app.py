@@ -11,6 +11,7 @@ import os
 import platform
 import re
 import signal
+import sys
 from asyncio.events import AbstractEventLoop
 from asyncio.exceptions import CancelledError
 from collections.abc import Awaitable, Callable, Sequence
@@ -119,6 +120,7 @@ logger = logging.getLogger()
 shutdown_event = asyncio.Event()
 
 OFFLINE_PUBLISH_TIMEOUT: Final = 5.0
+EXIT_CONFIGURATION_ERROR: Final = 1
 # Docker and Podman name a container's host the first 12 hex digits of its ID.
 CONTAINER_ID_HOSTNAME: Final = re.compile("[0-9a-f]{12}")
 
@@ -494,8 +496,8 @@ def validate_config(config: box.Box) -> None:
                 )
 
 
-async def main() -> None:
-    """Start probe service."""
+async def main() -> int:
+    """Start probe service, and return the exit code."""
     parser = argparse.ArgumentParser(description="Home Assistant Net probe service.")
     parser.add_argument(
         "config",
@@ -528,7 +530,7 @@ async def main() -> None:
             config = load_configuration(args.config)
         except confuse.ConfigError as err:
             logger.error("Configuration error: %s", err)
-            shutdown_event.set()
+            return EXIT_CONFIGURATION_ERROR
         else:
             try:
                 # Try to load logging configuration from config file if config exists
@@ -544,11 +546,11 @@ async def main() -> None:
 
             except (ValueError, TypeError, AttributeError, ImportError) as err:
                 logger.error("Logging configuration error: %s", err)
-                shutdown_event.set()
+                return EXIT_CONFIGURATION_ERROR
             else:
                 if not config.probes.dns and not config.probes.ping:
-                    logger.info("No probes configured. Exit.")
-                    break
+                    logger.error("No probes configured. Exit.")
+                    return EXIT_CONFIGURATION_ERROR
 
                 logger.info("Starting probe service...")
 
@@ -560,8 +562,9 @@ async def main() -> None:
                     running.remove(service)
 
                 logger.info("Successfully stopped.")
+    return 0
 
 
 def run() -> None:
     """Run probe service until it is stopped."""
-    asyncio.run(main())
+    sys.exit(asyncio.run(main()))
