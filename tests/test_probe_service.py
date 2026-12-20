@@ -3,7 +3,9 @@
 import asyncio
 from pathlib import Path
 
-from hanetprobe import probe_app
+from hanetprobe import probe_app, publish
+
+from .conftest import FakeMqtt
 
 CONFIG = "mqtt:\n  host: 127.0.0.1\nprobes:\n  dns:\n    - name: a\n      target-adr: 192.0.2.53\n"
 
@@ -41,3 +43,26 @@ async def test_second_stop_does_not_cancel_the_stopping_service(
     await task
 
     assert cancellations == 1
+
+
+async def test_reconnect_after_stop_does_not_publish_online_state(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "probe.yaml"
+    path.write_text(CONFIG)
+    mqtt = FakeMqtt()
+    service = probe_app.ProbeService(
+        asyncio.get_running_loop(), probe_app.load_configuration(str(path))
+    )
+    service._online_sensor = publish.HassEntity(
+        mqtt=mqtt.client,
+        component=publish.HASS_COMPONENT_BINARY_SENSOR,
+        node_id="node",
+        object_id="online",
+        hass_config={},
+    )
+
+    service.stop()
+    await service._republish_after_reconnect()
+
+    assert publish.HASS_STATE_CONNECTED not in [m.payload for m in mqtt.published]

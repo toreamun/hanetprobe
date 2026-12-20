@@ -232,6 +232,9 @@ class ProbeService:
             await asyncio.gather(*(sender() for sender in self._config_senders))
         except Exception as ex:
             logger.warning("Error republishing configuration after reconnect: %s", ex)
+        if self._stop_requested:
+            # The offline state is being published; online must not follow it.
+            return
         await self._online_sensor.send_state(
             publish.HASS_STATE_CONNECTED, qos=1, retain=True
         )
