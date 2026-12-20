@@ -463,6 +463,22 @@ def _resolve_ping_payload_size(ping_config: dict[str, Any]) -> None:
         )
 
 
+def configure_logging(config: box.Box) -> None:
+    """Apply the logging section of the configuration, or the log level."""
+    if config.logging is not None:
+        # Unlike dictConfig's default, keep the loggers the section does not name.
+        logging.config.dictConfig(
+            {"disable_existing_loggers": False, **config.logging.to_dict()}
+        )
+        logger.debug("Logging configuration updated from config file.")
+    else:
+        logger.setLevel(config.service.log_level)
+        logger.debug(
+            "Using default logging configuration with level %s.",
+            logger.level,
+        )
+
+
 def validate_config(config: box.Box) -> None:
     """Validate configuration."""
 
@@ -533,17 +549,7 @@ async def main() -> int:
             return EXIT_CONFIGURATION_ERROR
         else:
             try:
-                # Try to load logging configuration from config file if config exists
-                if config.logging is not None:
-                    logging.config.dictConfig(config.logging)
-                    logger.debug("Logging configuration updated from config file.")
-                else:
-                    logger.setLevel(config.service.log_level)
-                    logger.debug(
-                        "Using default logging configuration with level %s.",
-                        logger.level,
-                    )
-
+                configure_logging(config)
             except (ValueError, TypeError, AttributeError, ImportError) as err:
                 logger.error("Logging configuration error: %s", err)
                 return EXIT_CONFIGURATION_ERROR
