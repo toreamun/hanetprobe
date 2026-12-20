@@ -52,7 +52,7 @@ class DnsProbe(common.ProbeBase):
 
             elapsed_ms = answers.time * 1000  # type: ignore
             bytes_received = len(answers.to_wire())
-            logger.info(
+            logger.debug(
                 "dns-probe %s: received %d bytes after %d ms.",
                 self.name,
                 bytes_received,

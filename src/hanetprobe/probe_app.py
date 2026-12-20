@@ -198,14 +198,24 @@ class ProbeService:
         published_callback: Callable[[common.ProbeBase], Awaitable[None]],
     ) -> None:
         logger.debug("Start probe query loop '%s'.", probe.name)
+        # A publish waiting for a broker that does not answer must not stop the
+        # measurements, so it is given until the next measurement is due.
+        deadline = probe.probe_config.interval
+        what = f"{probe.probe_type} probe {probe.name}"
         try:
             publisher = publish.ProbePublisher(probe, self._mqtt, self._node_id)
             self._config_senders.append(publisher.send_configuration)
-            await publisher.send_configuration()
+            await _publish_within(
+                deadline, publisher.send_configuration(), f"{what} configuration"
+            )
 
             while True:
                 await probe.probe()
-                await asyncio.gather(publisher.send_state(), published_callback(probe))
+                await _publish_within(
+                    deadline,
+                    asyncio.gather(publisher.send_state(), published_callback(probe)),
+                    f"{what} measurement",
+                )
         except CancelledError:
             logger.debug("Probe query loop '%s' cancelled.", probe.name)
             raise
@@ -383,6 +393,18 @@ class ProbeService:
             )
         except TimeoutError:
             logger.warning("Timed out publishing the offline state.")
+
+
+async def _publish_within(
+    deadline: float, publishing: Awaitable[Any], what: str
+) -> None:
+    """Publish, or give up and drop what is published when the deadline passes."""
+    try:
+        await asyncio.wait_for(publishing, deadline)
+    except TimeoutError:
+        publish.publish_errors.failed(
+            what, f"not published within {deadline} s, so it was dropped"
+        )
 
 
 def make_online_sensor(

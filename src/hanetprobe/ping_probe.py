@@ -87,7 +87,7 @@ class PingProbe(common.ProbeBase):
 
         elapsed_ms = ping_result.rtts[0]
 
-        logger.info(
+        logger.debug(
             "ping-probe %s: received %d bytes from %s after %.0f ms.",
             self.name,
             packet_size,

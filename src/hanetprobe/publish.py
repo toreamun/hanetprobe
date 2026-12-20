@@ -60,6 +60,40 @@ REQUIRED_AVERAGE_HISTORY_PERCENT: Final = 40
 logger = logging.getLogger(__name__)
 
 
+class PublishErrorLog:
+    """Log a failing publish once, and when publishing works again.
+
+    While the broker is unreachable every sensor of every probe fails to
+    publish at every measurement; a warning for each would flood the log.
+    """
+
+    def __init__(self) -> None:
+        """Initialize PublishErrorLog: publishing is assumed to work."""
+        self._failing = False
+
+    def failed(self, what: str, error: object) -> None:
+        """Log a failed publish, unless publishing already fails."""
+        if self._failing:
+            logger.debug("Error publishing %s: %s", what, error)
+            return
+        self._failing = True
+        logger.warning(
+            "Error publishing %s: %s. Further errors are not logged until "
+            "publishing works again.",
+            what,
+            error,
+        )
+
+    def succeeded(self) -> None:
+        """Log that publishing works again, if it failed."""
+        if self._failing:
+            self._failing = False
+            logger.info("Publishing to MQTT works again.")
+
+
+publish_errors = PublishErrorLog()
+
+
 def slugify(text: str | None, *, separator: str = "_") -> str:
     """Slugify a given text."""
     if text == "" or text is None:
@@ -116,12 +150,11 @@ class HassEntity:
             await self._mqtt.asyncio_publish(self.config_topic, config_str, retain=True)
         except Exception as ex:
             # Configurations are published again after the next reconnect.
-            logger.warning(
-                "Error publishing %s config to topic %s: %s",
-                self._component,
-                self.config_topic,
-                ex,
+            publish_errors.failed(
+                f"{self._component} config to {self.config_topic}", ex
             )
+        else:
+            publish_errors.succeeded()
 
     async def send_state(self, value: Any, qos: int = 0, retain: bool = False) -> None:
         """Send state to MQTT topic."""
@@ -134,12 +167,9 @@ class HassEntity:
         try:
             await self._mqtt.asyncio_publish(str(self.state_topic), value, qos, retain)
         except Exception as ex:
-            logger.warning(
-                "Error publishing %s state to topic %s: %s",
-                self._component,
-                self.state_topic,
-                ex,
-            )
+            publish_errors.failed(f"{self._component} state to {self.state_topic}", ex)
+        else:
+            publish_errors.succeeded()
 
 
 class SensorCode(Enum):

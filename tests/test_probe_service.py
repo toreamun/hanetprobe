@@ -1,11 +1,13 @@
 """Stopping the service."""
 
 import asyncio
+import contextlib
+import itertools
 from pathlib import Path
 
 from hanetprobe import probe_app, publish
 
-from .conftest import FakeMqtt
+from .conftest import FakeMqtt, ScriptedProbe
 
 CONFIG = "mqtt:\n  host: 127.0.0.1\nprobes:\n  dns:\n    - name: a\n      target-adr: 192.0.2.53\n"
 
@@ -98,3 +100,26 @@ async def test_reconnect_republishes_configurations_and_online_state(
         ("homeassistant/binary_sensor/node/online/state", "ON", 1, True)
     ]
     assert mqtt.published[0].topic == "homeassistant/binary_sensor/node/online/config"
+
+
+async def test_probe_keeps_measuring_while_publishing_hangs(tmp_path: Path) -> None:
+    path = tmp_path / "probe.yaml"
+    path.write_text(CONFIG)
+    service = probe_app.ProbeService(
+        asyncio.get_running_loop(), probe_app.load_configuration(str(path))
+    )
+    mqtt = FakeMqtt(hang=True)
+    service._mqtt = mqtt.client
+    probe = ScriptedProbe("router", itertools.repeat(10.0), interval=0.1)
+
+    async def no_compound(_probe: object) -> None:
+        pass
+
+    run = asyncio.create_task(service._run_probe(probe, no_compound))
+    await asyncio.sleep(1)
+    run.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await run
+
+    # A publish may take up to the interval before it is dropped.
+    assert probe.state.total_count >= 4
