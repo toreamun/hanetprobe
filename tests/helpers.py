@@ -69,6 +69,14 @@ class Subscriber:
     def close(self) -> None:
         self._client.disconnect()
         self._client.loop_stop()
+        # Paho closes the socket pair loop_start() made only when the client is
+        # deleted. Without the callbacks, which refer to this subscriber, and
+        # without this subscriber's reference, which a test's traceback may keep,
+        # the client is deleted at once rather than by the cycle collector. That
+        # may finalize the sockets first and warn that they were left open.
+        self._client.on_connect = None
+        self._client.on_message = None
+        del self._client
 
 
 def retained_state(service_id: str) -> str | None:
