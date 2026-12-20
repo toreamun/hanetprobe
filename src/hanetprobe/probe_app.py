@@ -7,6 +7,7 @@ import asyncio
 import collections
 import logging
 import logging.config
+import math
 import os
 import platform
 import re
@@ -420,6 +421,7 @@ def load_configuration(config_file: str) -> box.Box:
         _resolve_ping_payload_size(ping_config)
 
     raw_config = yaml.safe_load(config.dump())
+    _warn_about_unknown_keys(raw_config, CONF_TEMPLATE, "")
     if "logging" in raw_config:
         template_config["logging"] = raw_config["logging"]
         if (
@@ -440,6 +442,25 @@ def load_configuration(config_file: str) -> box.Box:
     validate_config(boxed_config)
 
     return boxed_config
+
+
+def _warn_about_unknown_keys(value: Any, template: Any, path: str) -> None:
+    """Warn about keys the template does not know, such as misspelled settings."""
+    if isinstance(template, confuse.Optional):
+        template = template.subtemplate
+    if isinstance(template, confuse.MappingTemplate):
+        template = template.subtemplates
+    if isinstance(template, confuse.Sequence) and isinstance(value, list):
+        for index, item in enumerate(value):
+            _warn_about_unknown_keys(item, template.subtemplate, f"{path}[{index}]")
+    elif isinstance(template, dict) and template and isinstance(value, dict):
+        # An empty template, as for the logging section, takes any keys.
+        for key, item in value.items():
+            key_path = f"{path}.{key}" if path else str(key)
+            if key in template:
+                _warn_about_unknown_keys(item, template[key], key_path)
+            else:
+                logger.warning("Unknown configuration key %s is ignored.", key_path)
 
 
 def _default_service_id() -> str:
@@ -507,6 +528,14 @@ def validate_config(config: box.Box) -> None:
     check_duplicate_name(config.probes.ping, "ping probe")
     check_duplicate_name(config.compound.all_down, "compound all-down")
 
+    for probe_type in (CONF_PROBE_DNS, CONF_PROBE_PING):
+        for probe_config in config.probes[probe_type]:
+            _validate_probe(probe_type, probe_config)
+    for cfg in config.compound.all_down:
+        if not cfg.probes:
+            raise confuse.ConfigError(f"compound all-down {cfg.name} has no probes.")
+    _check_entity_ids(config)
+
     dns_probes = [cfg.name for cfg in config.probes.dns]
     ping_probes = [cfg.name for cfg in config.probes.ping]
     for cfg in config.compound.all_down:
@@ -519,6 +548,47 @@ def validate_config(config: box.Box) -> None:
                 raise confuse.ConfigError(
                     f"ping probe {probe_cfg.name} used by {cfg.name} not found."
                 )
+
+
+def _validate_probe(probe_type: str, probe_config: box.Box) -> None:
+    def invalid(setting: str, requirement: str) -> confuse.ConfigError:
+        return confuse.ConfigError(
+            f"{probe_type} probe {probe_config.name}: {setting} must be "
+            f"{requirement}, not {getattr(probe_config, setting.replace('-', '_'))}."
+        )
+
+    if probe_config.history_len < 1:
+        raise invalid("history-len", "at least 1")
+    for setting in ("interval", "timeout"):
+        value = getattr(probe_config, setting)
+        if not (math.isfinite(value) and value > 0):
+            raise invalid(setting, "a number above 0")
+    if probe_type == CONF_PROBE_DNS and not probe_config.query_names:
+        raise invalid("query-names", "a list of at least one name")
+    if probe_type == CONF_PROBE_PING and probe_config.payload_size < 0:
+        raise invalid("payload-size", "0 or more")
+
+
+def _check_entity_ids(config: box.Box) -> None:
+    """Fail when names differ but give the same Home Assistant entity id."""
+    owners: dict[str, str] = {publish.slugify(common.APPNAME): "the service"}
+
+    def claim(object_id: str, owner: str) -> None:
+        slug = publish.slugify(object_id)
+        other = owners.setdefault(slug, owner)
+        if other != owner:
+            raise confuse.ConfigError(
+                f"{owner} and {other} give the same Home Assistant entity id "
+                f"{slug}. Rename one of them."
+            )
+
+    for probe_type in (CONF_PROBE_DNS, CONF_PROBE_PING):
+        for probe_config in config.probes[probe_type]:
+            owner = f"{probe_type} probe {probe_config.name}"
+            for object_id in publish.probe_object_ids(probe_type, probe_config.name):
+                claim(object_id, owner)
+    for cfg in config.compound.all_down:
+        claim(publish.compound_object_id(cfg.name), f"compound all-down {cfg.name}")
 
 
 async def main() -> int:

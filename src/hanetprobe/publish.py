@@ -155,6 +155,16 @@ class SensorCode(Enum):
     BYTES_RECEIVED = "bytes received"
 
 
+def probe_object_ids(probe_type: str, probe_name: str) -> list[str]:
+    """Get the object ids of a probe's entities, which their ids are made from."""
+    return [f"{probe_type} {probe_name} {code.value}" for code in SensorCode]
+
+
+def compound_object_id(name: str) -> str:
+    """Get the object id of a compound probe's entity."""
+    return f"all connected {name}"
+
+
 class ProbePublisher:
     """Probe mqtt publisher."""
 
@@ -376,7 +386,7 @@ class CompositeAllConnectedPublisher:
             mqtt=mqtt,
             component=HASS_COMPONENT_BINARY_SENSOR,
             node_id=node_id,
-            object_id=f"all connected {pub_config.name}",
+            object_id=compound_object_id(pub_config.name),
             hass_config={
                 HASS_CONF_DEVICE_CLASS: HASS_DEVICE_CLASS_CONNECTIVITY,
             },
