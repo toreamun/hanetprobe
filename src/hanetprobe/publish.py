@@ -112,9 +112,16 @@ class HassEntity:
             self.config_topic,
             config_str,
         )
-        await self._mqtt.asyncio_publish(
-            self.config_topic, json.dumps(self._hass_config), retain=True
-        )
+        try:
+            await self._mqtt.asyncio_publish(self.config_topic, config_str, retain=True)
+        except Exception as ex:
+            # Configurations are published again after the next reconnect.
+            logger.warning(
+                "Error publishing %s config to topic %s: %s",
+                self._component,
+                self.config_topic,
+                ex,
+            )
 
     async def send_state(self, value: Any, qos: int = 0, retain: bool = False) -> None:
         """Send state to MQTT topic."""

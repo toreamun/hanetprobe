@@ -26,10 +26,13 @@ class FakeMqtt:
     """Records what is published instead of sending it."""
 
     published: list[Published] = field(default_factory=list)
+    error: Exception | None = None
 
     async def asyncio_publish(
         self, topic: str, payload: Any = None, qos: int = 0, retain: bool = False
     ) -> None:
+        if self.error is not None:
+            raise self.error
         self.published.append(Published(topic, payload, qos, retain))
 
     @property
