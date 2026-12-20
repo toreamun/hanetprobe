@@ -31,6 +31,9 @@ CONF_PROBE_PING: Final = "ping"
 
 DEFAULT_LOG_LEVEL: Final = "INFO"
 DEFAULT_MQTT_PORT: Final = 1883
+# Paho opens the connection on the event loop, which is blocked until then,
+# so a broker that does not answer must not hold it for long.
+DEFAULT_MQTT_CONNECT_TIMEOUT: Final = 1.0
 DEFAULT_PROBE_PUBLISH_PRECISION: Final = 1
 DEFAULT_PROBE_PING_PAYLOAD_SIZE: Final = 56
 DEFAULT_PROBE_PING_PRIVILEGED: Final = False
@@ -64,6 +67,7 @@ CONF_TEMPLATE: Final = {
         "host": str,
         "port": confuse.Optional(int, DEFAULT_MQTT_PORT),
         "transport": confuse.Choice(["websockets", "tcp"], default=DEFAULT_TRANSPORT),
+        "connect-timeout": confuse.Optional(float, DEFAULT_MQTT_CONNECT_TIMEOUT),
         "username": confuse.Optional(str),
         "password": confuse.Optional(str),
     },
@@ -121,6 +125,8 @@ logger = logging.getLogger()
 shutdown_event = asyncio.Event()
 
 OFFLINE_PUBLISH_TIMEOUT: Final = 5.0
+# How long to wait for the broker to answer a connection it has accepted.
+MQTT_ANSWER_TIMEOUT: Final = 10.0
 EXIT_CONFIGURATION_ERROR: Final = 1
 # Docker and Podman name a container's host the first 12 hex digits of its ID.
 CONTAINER_ID_HOSTNAME: Final = re.compile("[0-9a-f]{12}")
@@ -137,6 +143,7 @@ class ProbeService:
         self._mqtt = asyncio_paho.AsyncioPahoClient(
             client_id=self._node_id, loop=loop, transport=config.mqtt.transport
         )
+        self._mqtt.connect_timeout = config.mqtt.connect_timeout
 
         dns_probes = [dns_probe.DnsProbe(cfg) for cfg in self._config.probes.dns]
         ping_probes = [ping_probe.PingProbe(cfg) for cfg in self._config.probes.ping]
@@ -300,9 +307,13 @@ class ProbeService:
                     )
                     await asyncio.sleep(sleep_time)
 
-                await self._mqtt.asyncio_connect(
-                    self._config.mqtt.host,
-                    port=self._config.mqtt.port,
+                # A broker that accepts the connection may still never answer.
+                await asyncio.wait_for(
+                    self._mqtt.asyncio_connect(
+                        self._config.mqtt.host,
+                        port=self._config.mqtt.port,
+                    ),
+                    MQTT_ANSWER_TIMEOUT,
                 )
 
                 logger.info(
@@ -330,6 +341,13 @@ class ProbeService:
 
             except CancelledError as ex:
                 raise ex
+            except TimeoutError:
+                logger.warning(
+                    "MQTT host %s did not answer within %s sec.",
+                    self._config.mqtt.host,
+                    MQTT_ANSWER_TIMEOUT,
+                )
+                sleep_on_error += 2
             except Exception as ex:
                 logger.warning(
                     "Unable to connect to mqtt host %s: %s",
@@ -546,6 +564,11 @@ def validate_config(config: box.Box) -> None:
                 f"Duplicate {element_type} probe name(s): {duplicates}"
             )
 
+    connect_timeout = config.mqtt.connect_timeout
+    if not (math.isfinite(connect_timeout) and connect_timeout > 0):
+        raise confuse.ConfigError(
+            f"mqtt connect-timeout must be a number above 0, not {connect_timeout}."
+        )
     check_duplicate_name(config.probes.dns, "dns probe")
     check_duplicate_name(config.probes.ping, "ping probe")
     check_duplicate_name(config.compound.all_down, "compound all-down")
