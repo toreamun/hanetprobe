@@ -2,6 +2,7 @@
 
 import logging
 import socket
+import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -12,13 +13,13 @@ import pytest
 from hanetprobe import ping_probe
 
 
-def make_probe(target: str) -> ping_probe.PingProbe:
+def make_probe(target: str, timeout: float = 0.5) -> ping_probe.PingProbe:
     return ping_probe.PingProbe(
         box.Box(
             name="target",
             target_adr=target,
             interval=0,
-            timeout=0.5,
+            timeout=timeout,
             history_len=10,
             payload_size=56,
             privileged=False,
@@ -107,3 +108,48 @@ async def test_missing_permission_is_logged_once_and_counted_as_lost(
     problems = [r for r in caplog.records if r.levelno >= logging.WARNING]
     assert [r.levelno for r in problems] == [logging.ERROR]
     assert "privileged" in problems[0].getMessage()
+
+
+def slow_lookup(monkeypatch: pytest.MonkeyPatch, seconds: float) -> None:
+    def getaddrinfo(*_args: Any, **_kwargs: Any) -> list[Any]:
+        time.sleep(seconds)  # As a resolver that is slow to answer.
+        return [(socket.AF_INET, socket.SOCK_RAW, 0, "", ("192.0.2.7", 0))]
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+
+
+async def test_lookup_that_takes_longer_than_the_timeout_is_lost(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    pinged: list[str],
+) -> None:
+    slow_lookup(monkeypatch, 1.0)
+    probe = make_probe("router.lan.", timeout=0.2)
+    caplog.set_level(logging.INFO)
+
+    started = time.monotonic()
+    await probe.probe()
+
+    assert time.monotonic() - started < 0.6
+    assert pinged == []
+    assert probe.state.total_lost_count == 1
+    assert "could not resolve router.lan." in caplog.text
+
+
+async def test_ping_gets_the_time_left_after_the_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    timeouts: list[float] = []
+
+    async def ping(address: str, **kwargs: Any) -> SimpleNamespace:
+        timeouts.append(kwargs["timeout"])
+        return SimpleNamespace(packet_loss=0.0, rtts=[5.0], address=address)
+
+    monkeypatch.setattr(ping_probe.icmplib, "async_ping", ping)
+    slow_lookup(monkeypatch, 0.2)
+    probe = make_probe("router.lan.", timeout=0.5)
+
+    await probe.probe()
+
+    assert len(timeouts) == 1
+    assert 0.2 <= timeouts[0] <= 0.31

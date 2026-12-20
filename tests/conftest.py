@@ -65,13 +65,14 @@ class ScriptedProbe(common.ProbeBase):
         rtts: Iterable[float | None],
         history_len: int = 10,
         interval: float = 0,
+        timeout: float = 1,
     ) -> None:
         super().__init__(
             logging.getLogger(__name__),
             box.Box(
                 name=name,
                 interval=interval,
-                timeout=1,
+                timeout=timeout,
                 history_len=history_len,
                 publish_precision=1,
             ),

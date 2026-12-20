@@ -195,6 +195,15 @@ def compound_object_id(name: str) -> str:
     return f"all connected {name}"
 
 
+def measurement_cycle(probe: common.ProbeBase) -> float:
+    """Get the longest time between two measurements of a probe.
+
+    A measurement starts each interval, but one that times out may take
+    longer than that.
+    """
+    return max(probe.probe_config.interval, probe.probe_config.timeout)
+
+
 class ProbePublisher:
     """Probe mqtt publisher."""
 
@@ -208,7 +217,7 @@ class ProbePublisher:
         self._probe = probe
         self._mqtt = mqtt
 
-        update_interval = self._probe.probe_config.interval
+        update_interval = measurement_cycle(probe)
 
         base_object_id = f"{probe.probe_type} {probe.name}"
         self._sensors = {
@@ -404,7 +413,7 @@ class CompositeAllConnectedPublisher:
         self._mqtt = mqtt
         self._node_id = node_id
 
-        update_interval = min(p.probe_config.interval for p in probes)
+        update_interval = min(measurement_cycle(p) for p in probes)
         self._sensor = HassEntity(
             mqtt=mqtt,
             component=HASS_COMPONENT_BINARY_SENSOR,

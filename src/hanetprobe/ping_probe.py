@@ -6,6 +6,7 @@ import asyncio
 import ipaddress
 import logging
 import socket
+import time
 
 import box
 import icmplib  # type: ignore
@@ -33,7 +34,8 @@ class PingProbe(common.ProbeBase):
 
         The name is resolved here, without blocking the event loop, rather than
         by icmplib, which resolves some names with a blocking call. A failed
-        lookup is a lost measurement (docs/adr/0002).
+        lookup, or one that takes longer than the timeout, is a lost
+        measurement (docs/adr/0002).
         """
         target = self.probe_config.target_adr
         try:
@@ -43,9 +45,18 @@ class PingProbe(common.ProbeBase):
         else:
             return target
         try:
-            infos = await asyncio.get_running_loop().getaddrinfo(
-                target, None, type=socket.SOCK_RAW
+            async with asyncio.timeout(self.probe_config.timeout):
+                infos = await asyncio.get_running_loop().getaddrinfo(
+                    target, None, type=socket.SOCK_RAW
+                )
+        except TimeoutError:
+            logger.info(
+                "ping-probe %s: could not resolve %s within %.1f sec.",
+                self.name,
+                target,
+                self.probe_config.timeout,
             )
+            return None
         except OSError as ex:
             logger.info(
                 "ping-probe %s: could not resolve %s: %s", self.name, target, ex
@@ -77,15 +88,18 @@ class PingProbe(common.ProbeBase):
 
     async def _probe_action(self) -> common.ProbeResult:
         """Execute probe action."""
+        # The lookup and the ping share the timeout.
+        started = time.monotonic()
         address = await self._resolve_target()
         if address is None:
             return common.ProbeResult(None, 0, 0)
+        timeout = self.probe_config.timeout - (time.monotonic() - started)
 
         try:
             ping_result = await icmplib.async_ping(
                 address,
                 count=1,
-                timeout=self.probe_config.timeout,
+                timeout=max(timeout, 0.001),
                 payload_size=self.probe_config.payload_size,
                 privileged=self.probe_config.privileged,
             )
