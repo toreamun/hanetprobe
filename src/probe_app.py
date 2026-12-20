@@ -25,7 +25,7 @@ import dns_probe
 import ping_probe
 import publish
 
-VERSION: Final = "0.9.3"
+VERSION: Final = "0.10.0"
 
 CONF_PROBE_DNS: Final = "dns"
 CONF_PROBE_PING: Final = "ping"
@@ -69,7 +69,7 @@ CONF_TEMPLATE: Final = {
         "password": confuse.Optional(str),
     },
     "probes": {
-        CONF_PROBE_DNS: confuse.Sequence(
+        CONF_PROBE_DNS: confuse.Sequence(  # pylint: disable=abstract-class-instantiated
             {
                 "name": str,
                 "target-adr": str,
@@ -82,7 +82,7 @@ CONF_TEMPLATE: Final = {
                 ),
             }
         ),
-        CONF_PROBE_PING: confuse.Sequence(
+        CONF_PROBE_PING: confuse.Sequence(  # pylint: disable=abstract-class-instantiated
             {
                 "name": str,
                 "target-adr": str,
@@ -98,10 +98,10 @@ CONF_TEMPLATE: Final = {
         ),
     },
     "compound": {
-        "all-down": confuse.Sequence(
+        "all-down": confuse.Sequence(  # pylint: disable=abstract-class-instantiated
             {
                 "name": str,
-                "probes": confuse.Sequence(
+                "probes": confuse.Sequence(  # pylint: disable=abstract-class-instantiated
                     {
                         "type": confuse.Choice([CONF_PROBE_DNS, CONF_PROBE_PING]),
                         "name": str,
@@ -121,7 +121,7 @@ logger = logging.getLogger()
 shutdown_event = asyncio.Event()
 
 
-class ProbeService:  # pylint: disable=too-few-public-methods
+class ProbeService:  # pylint: disable=too-few-public-methods,too-many-instance-attributes
     """Probe service."""
 
     def __init__(self, loop: AbstractEventLoop, config: box.Box) -> None:
@@ -167,7 +167,7 @@ class ProbeService:  # pylint: disable=too-few-public-methods
                     publish_tasks = (publisher.send_state() for publisher in publishers)
                     await asyncio.gather(*publish_tasks)
                 except CancelledError:
-                    return
+                    pass
 
         # start probes
         for probe in self._probes:
@@ -397,10 +397,10 @@ def load_configuration(config_file: str) -> box.Box:
     else:
         template_config.service.log_level = DEFAULT_LOG_LEVEL
 
-    config = box.Box(template_config, frozen_box=True)
-    validate_config(config)
+    boxed_config = box.Box(template_config, frozen_box=True)
+    validate_config(boxed_config)
 
-    return config
+    return boxed_config
 
 
 def validate_config(config: box.Box) -> None:
